@@ -118,6 +118,42 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 #log{font-size:12px;color:var(--dim);white-space:pre-wrap;max-height:140px;overflow:auto;margin:8px 0 0}
 </style>
 <style>
+.wk{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.wk h2{font-size:17px;margin:0 0 6px}.wk p{margin:6px 0;color:var(--dim);font-size:14px}
+.wk .cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.wk input[type=date]{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 10px;width:100%}
+#wkList{display:grid;gap:6px;margin-top:8px}#wkList button{text-align:left}#wkList button.sel{border-color:var(--blue)}
+.cur{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.cur small{color:var(--dim);font-size:13px}.cur .t{font-size:18px;font-weight:600;margin:2px 0}
+.cur .big{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cur .big b{font-size:clamp(34px,11vw,48px);line-height:1;font-variant-numeric:tabular-nums}
+.cur .big span{font-size:20px;font-weight:600;white-space:nowrap}
+#wkHint{margin-top:6px;font-weight:600;min-height:22px}#wkHint.ok{color:var(--ok)}#wkHint.lo,#wkHint.hi{color:var(--warn)}
+.cur .nx{color:var(--dim);font-size:14px;margin-top:4px}
+.wk .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+#wkSteps{margin:10px 0 0;padding-left:22px;font-size:14px;color:var(--dim);max-height:220px;overflow:auto;font-variant-numeric:tabular-nums}
+#wkSteps li{padding:3px 0}#wkSteps li.on{color:var(--ink);font-weight:600}#wkSteps li.done{text-decoration:line-through;opacity:.6}
+</style>
+<div class="wk">
+  <h2>แผนซ้อมจาก intervals.icu</h2>
+  <div class="cr"><input type="date" id="wkDate" aria-label="วันที่"><button id="bWkLoad">ดึงแผน</button></div>
+  <div id="wkList"></div>
+  <p id="wkMsg">ใส่ API key ในตั้งค่า แล้วกดดึงแผน</p>
+  <div id="wkPlayer" hidden>
+    <div class="cur">
+      <small id="wkN">–</small>
+      <div class="t" id="wkT">–</div>
+      <div class="big"><b id="wkLeft">0:00</b><span id="wkTgt">–</span></div>
+      <div id="wkHint"></div>
+      <div class="bar"><i id="wkBar"></i></div>
+      <div class="nx" id="wkNext"></div>
+    </div>
+    <div class="r3"><button id="bWkPrev">◀ ก่อนหน้า</button><button id="bWkPlay">▶ เริ่มแผน</button><button id="bWkNx">ถัดไป ▶</button></div>
+    <p>เวลานับเฉพาะตอนลู่เดิน · แอปไม่ปรับความเร็วให้เอง ปรับตามคำแนะนำเพื่อให้วัตต์อยู่ในช่วง</p>
+    <ol id="wkSteps"></ol>
+  </div>
+</div>
+<style>
 .cal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
 .cal h2{font-size:17px;margin:0 0 4px}.cal p{margin:4px 0;color:var(--dim);font-size:14px}
 .cal .cr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-top:8px}
@@ -136,6 +172,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
   <div class="set">
     <label>CP (W, Stryd)<input type="number" id="sCp" inputmode="numeric"></label>
     <label>HR cap (bpm)<input type="number" id="sCap" inputmode="numeric"></label>
+    <label style="grid-column:1/-1">intervals.icu API key (เก็บในเครื่องนี้เท่านั้น)<input type="password" id="sKey" autocomplete="off" style="font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%"></label>
     <label>Easy ล่าง (%CP)<input type="number" id="sLo" inputmode="numeric"></label>
     <label>Easy บน (%CP)<input type="number" id="sHi" inputmode="numeric"></label>
     <label class="chk"><input type="checkbox" id="sAuto">ลดความเร็วอัตโนมัติ 0.2 km/h ทุก 15 วิ เมื่อ HR เกิน cap</label>
@@ -342,7 +379,7 @@ setInterval(()=>{
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
   if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
-  render();
+  render();wkTick();
 },1000);
 
 /* ---------- Wake lock ---------- */
@@ -380,6 +417,87 @@ async function calibrate(){
     log(`Calibrate: k = ${S.cal.k.toFixed(3)}`);
   }finally{calRun=null;$('bCal').textContent='Calibrate';render()}
 }
+
+/* ---------- intervals.icu: today's planned workout ---------- */
+let KEY='';try{KEY=localStorage.getItem('tm-icu-key')||''}catch(e){}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const RUN=['Run','VirtualRun','TrailRun'];
+const wk={steps:[],i:0,left:0,on:false,ac:null};
+const wkMsg=t=>{$('wkMsg').textContent=t};
+function mkStep(s,ftp){
+  let lo=null,hi=null,hlo=null,hhi=null;const R=s._power,P=s.power,H=s._hr;
+  if(R&&(R.value!=null||R.start!=null)){lo=R.start??R.value;hi=R.end??R.value}
+  else if(P&&P.units==='%ftp'){lo=(P.start??P.value)*ftp/100;hi=(P.end??P.value)*ftp/100}
+  if(H&&(H.value!=null||H.start!=null)){hlo=H.start??H.value;hhi=H.end??H.value}
+  const r=x=>x==null?null:Math.round(x);
+  return{dur:s.duration||0,dist:s.distance||0,text:s.text||(s.warmup?'Warm-up':s.cooldown?'Cooldown':'Step'),lo:r(lo),hi:r(hi),hlo:r(hlo),hhi:r(hhi),ramp:!!s.ramp};
+}
+function flat(steps,ftp,out=[]){
+  for(const s of steps){
+    if(s.steps&&s.steps.length){for(let k=0;k<(s.reps||1);k++)flat(s.steps,ftp,out);continue}
+    out.push(mkStep(s,ftp));
+  }
+  return out;
+}
+const stepTgt=(s,frac)=>{
+  if(s.lo==null)return s.hlo!=null?{txt:`HR ${s.hlo}${s.hhi!==s.hlo?'–'+s.hhi:''}`}:null;
+  if(s.ramp){const w=Math.round(s.lo+(s.hi-s.lo)*frac);return{lo:w-5,hi:w+5,txt:`${w} W (ramp)`}}
+  return{lo:s.lo,hi:s.hi,txt:s.lo===s.hi?`${s.lo} W`:`${s.lo}–${s.hi} W`};
+};
+const stepLen=s=>s.dur?fmtT(s.dur):s.dist?`${(s.dist/1000).toFixed(2)} km`:'กดถัดไปเอง';
+async function loadPlan(){
+  if(!KEY)return wkMsg('ใส่ API key ในตั้งค่าก่อน (intervals.icu → Settings → Developer Settings)');
+  const d=$('wkDate').value||today();wkMsg('กำลังดึงแผน…');
+  try{
+    const r=await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${d}&newest=${d}&category=WORKOUT&resolve=true`,{headers:{Authorization:'Basic '+btoa('API_KEY:'+KEY)}});
+    if(r.status===401||r.status===403)return wkMsg('API key ไม่ถูกต้อง');
+    if(!r.ok)return wkMsg('ดึงไม่สำเร็จ (HTTP '+r.status+')');
+    const ev=(await r.json()).filter(e=>e.workout_doc&&Array.isArray(e.workout_doc.steps)&&e.workout_doc.steps.length);
+    ev.sort((a,b)=>RUN.includes(b.type)-RUN.includes(a.type));
+    $('wkList').innerHTML=ev.map((e,i)=>`<button data-w="${i}">${esc(e.name||'Workout')} <small style="color:var(--dim)">· ${esc(e.type)}</small></button>`).join('');
+    $('wkList').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('wkList').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));pick(ev[+b.dataset.w])});
+    if(!ev.length)return wkMsg(`ไม่มี workout ที่มี step ในวันที่ ${d}`);
+    wkMsg(`พบ ${ev.length} workout — เลือกที่จะเล่น`);
+    if(ev.length===1)$('wkList').querySelector('button').click();
+  }catch(e){wkMsg('เชื่อมต่อ intervals.icu ไม่ได้: '+e.message)}
+}
+function pick(e){
+  const doc=e.workout_doc,ftp=doc.ftp||S.cp;
+  wk.steps=flat(doc.steps,ftp);wk.i=0;wk.on=false;wk.left=wk.steps[0]?(wk.steps[0].dur||wk.steps[0].dist):0;
+  $('wkSteps').innerHTML=wk.steps.map(s=>{const t=stepTgt(s,0);return`<li>${stepLen(s)} · ${t?esc(t.txt):'ไม่มีเป้า'} · ${esc(s.text)}</li>`}).join('');
+  $('wkPlayer').hidden=false;$('bWkPlay').textContent='▶ เริ่มแผน';
+  wkMsg(`${e.name||'Workout'} · ${wk.steps.length} step · threshold ${ftp} W`);renderWk();
+}
+function beep(){try{if(!wk.ac)return;const o=wk.ac.createOscillator(),g=wk.ac.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g).connect(wk.ac.destination);o.start();o.stop(wk.ac.currentTime+.18)}catch(e){}}
+function goStep(i){
+  if(i<0)i=0;
+  if(i>=wk.steps.length){wk.on=false;wk.i=wk.steps.length;wk.left=0;beep();setTimeout(beep,250);renderWk();return}
+  wk.i=i;const s=wk.steps[i];wk.left=s.dur||s.dist;renderWk();
+}
+function renderWk(){
+  if($('wkPlayer').hidden)return;
+  const n=wk.steps.length,s=wk.steps[wk.i];
+  $('wkSteps').querySelectorAll('li').forEach((li,k)=>{li.className=k===wk.i?'on':k<wk.i?'done':''});
+  if(!s){$('wkN').textContent='จบแผนแล้ว';$('wkT').textContent='✓';$('wkLeft').textContent='0:00';$('wkTgt').textContent='';$('wkHint').textContent='';$('wkNext').textContent='';$('wkBar').style.width='100%';$('bWkPlay').textContent='▶ เริ่มแผน';return}
+  const full=s.dur||s.dist||1,frac=s.dur||s.dist?1-wk.left/full:0,t=stepTgt(s,frac);
+  $('wkN').textContent=`Step ${wk.i+1}/${n}`+(wk.on?'':' · หยุดอยู่');$('wkT').textContent=s.text;
+  $('wkLeft').textContent=s.dur?fmtT(Math.max(0,wk.left)):s.dist?`${(Math.max(0,wk.left)/1000).toFixed(2)} km`:'—';
+  $('wkTgt').textContent=t?t.txt:'ไม่มีเป้า';
+  $('wkBar').style.width=Math.min(100,frac*100)+'%';
+  const pw=st.pw.length?avg3(st.pw):null,hk=$('wkHint');
+  if(t&&t.lo!=null&&pw!=null){const p=Math.round(pw);if(p<t.lo){hk.className='lo';hk.textContent=`${p} W · ต่ำกว่าเป้า — เร่งขึ้นเล็กน้อย`}else if(p>t.hi){hk.className='hi';hk.textContent=`${p} W · เกินเป้า — ลดความเร็ว`}else{hk.className='ok';hk.textContent=`${p} W · อยู่ในช่วง ✓`}}
+  else{hk.className='';hk.textContent=s.lo==null&&s.hlo==null?'ทำตามคำอธิบายของ step นี้':''}
+  const nx=wk.steps[wk.i+1];$('wkNext').textContent=nx?`ถัดไป: ${stepLen(nx)} · ${stepTgt(nx,0)?.txt||'ไม่มีเป้า'} · ${nx.text}`:'step สุดท้าย';
+  $('bWkPlay').textContent=wk.on?'❚❚ หยุดแผน':'▶ เริ่มแผน';
+}
+function wkTick(){
+  if(!wk.on||!wk.steps[wk.i])return;
+  const sp=st.speed||0;if(tm.cp&&sp<=0.5){renderWk();return}
+  const s=wk.steps[wk.i];
+  if(s.dur)wk.left-=1;else if(s.dist)wk.left-=(calOn()?toTrue(sp):sp)/3.6;else{renderWk();return}
+  if(wk.left<=0){beep();goStep(wk.i+1)}else renderWk();
+}
 /* ---------- Wiring ---------- */
 /* tap a connected chip = disconnect; leaving the page releases every device so the treadmill advertises again */
 const drop=id=>{const d=devs[id];devs[id]=null;try{if(d&&d.gatt.connected)d.gatt.disconnect()}catch(e){}};
@@ -398,6 +516,10 @@ $('bPause').onclick=async()=>{if(tm.cp&&await ensureCtl())cpWrite([0x08,0x02],'P
 $('bStop').onclick=async()=>{if(!tm.cp)return;st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
+$('wkDate').value=today();$('bWkLoad').onclick=loadPlan;
+$('sKey').value=KEY;$('sKey').onchange=e=>{KEY=e.target.value.trim();try{localStorage.setItem('tm-icu-key',KEY)}catch(x){}};
+$('bWkPlay').onclick=()=>{try{wk.ac=wk.ac||new(window.AudioContext||window.webkitAudioContext)();wk.ac.resume()}catch(e){}if(wk.i>=wk.steps.length)goStep(0);wk.on=!wk.on;keepAwake();renderWk()};
+$('bWkNx').onclick=()=>goStep(wk.i+1);$('bWkPrev').onclick=()=>goStep(wk.i-1);
 $('bCal').onclick=calibrate;
 $('bCalReset').onclick=()=>{S.cal={k:1,date:null};save();calText();$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ';$('calBar').style.width='0';render()};
 calText();
