@@ -104,7 +104,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
   <div class="lab">ความชัน (%)</div>
   <div class="r"><button data-i="-0.5">−0.5</button><button data-i="0" data-abs="1">0%</button><button data-i="1" data-abs="1">1%</button><button data-i="0.5">+0.5</button></div>
   <div class="r go"><button class="s" id="bStart">▶ Start</button><button class="p" id="bPause">❚❚ Pause</button><button class="x" id="bStop">■ STOP</button></div>
-  <small style="color:var(--dim);font-size:13px">ใช้กุญแจ/เชือกนิรภัยของลู่วิ่งทุกครั้ง แอปนี้ไม่ใช่ระบบหยุดฉุกเฉิน</small>
+  <small style="color:var(--dim);font-size:13px">แตะปุ่มอุปกรณ์ที่เป็นสีเขียวเพื่อตัดการเชื่อมต่อ · ใช้กุญแจ/เชือกนิรภัยของลู่วิ่งทุกครั้ง แอปนี้ไม่ใช่ระบบหยุดฉุกเฉิน</small>
 </div>
 
 <style>
@@ -130,6 +130,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 </details>
 <details>
   <summary>Log</summary>
+  <button id="bDrop" style="margin-top:8px;width:100%">ตัดการเชื่อมต่อทุกอุปกรณ์</button>
   <pre id="log"></pre>
 </details>
 
@@ -143,6 +144,7 @@ const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(
 
 const FTMS=0x1826,TD=0x2acd,CPC=0x2ad9,SR=0x2ad4,IR=0x2ad5,FST=0x2ada,CPS=0x1818,CPM=0x2a63,RSC=0x1814,RSCM=0x2a53,HRS=0x180d,HRM=0x2a37;
 const RES={1:'success',2:'not supported',3:'invalid parameter',4:'operation failed',5:'control not permitted'};
+const devs={cTm:null,cSt:null,cHr:null};
 const tm={cp:null,ctl:false,spd:{min:0.5,max:20,inc:0.1},inc:{min:0,max:15,inc:0.5}};
 const st={speed:null,inc:null,dist:null,tmHr:null,hr:null,tgt:null,incT:0,secs:0,locDist:0,pw:[],sum:0,n:0,ss:[],sDist0:null,sDist:null};
 const avg3=a=>a.length?a.reduce((s,x)=>s+x[1],0)/a.length:null;
@@ -215,7 +217,7 @@ async function connectTm(){
   if(!navigator.bluetooth)return noBT();
   try{
     const dev=await navigator.bluetooth.requestDevice({filters:[{services:[FTMS]}]});
-    dev.addEventListener('gattserverdisconnected',()=>{tm.cp=null;tm.ctl=false;chip('cTm',false,'ลู่วิ่ง');log('ลู่วิ่งตัดการเชื่อมต่อ')});
+    devs.cTm=dev;dev.addEventListener('gattserverdisconnected',()=>{tm.cp=null;tm.ctl=false;chip('cTm',false,'ลู่วิ่ง');log('ลู่วิ่งตัดการเชื่อมต่อ')});
     const srv=await(await dev.gatt.connect()).getPrimaryService(FTMS);
     const td=await srv.getCharacteristic(TD);td.addEventListener('characteristicvaluechanged',onTD);await td.startNotifications();
     try{const r=await(await srv.getCharacteristic(SR)).readValue();tm.spd={min:r.getUint16(0,true)/100,max:r.getUint16(2,true)/100,inc:r.getUint16(4,true)/100||0.1}}catch(e){}
@@ -249,7 +251,7 @@ async function connectStryd(){
   if(!navigator.bluetooth)return noBT();
   try{
     const dev=await navigator.bluetooth.requestDevice({filters:[{services:[CPS]}],optionalServices:[RSC]});
-    dev.addEventListener('gattserverdisconnected',()=>{chip('cSt',false,'Stryd');log('Stryd ตัดการเชื่อมต่อ')});
+    devs.cSt=dev;dev.addEventListener('gattserverdisconnected',()=>{chip('cSt',false,'Stryd');log('Stryd ตัดการเชื่อมต่อ')});
     const gs=await dev.gatt.connect();
     const c=await(await gs.getPrimaryService(CPS)).getCharacteristic(CPM);
     c.addEventListener('characteristicvaluechanged',onPow);await c.startNotifications();
@@ -265,7 +267,7 @@ async function connectHr(){
   if(!navigator.bluetooth)return noBT();
   try{
     const dev=await navigator.bluetooth.requestDevice({filters:[{services:[HRS]}]});
-    dev.addEventListener('gattserverdisconnected',()=>{st.hr=null;chip('cHr',false,'HR');log('HR ตัดการเชื่อมต่อ')});
+    devs.cHr=dev;dev.addEventListener('gattserverdisconnected',()=>{st.hr=null;chip('cHr',false,'HR');log('HR ตัดการเชื่อมต่อ')});
     const c=await(await(await dev.gatt.connect()).getPrimaryService(HRS)).getCharacteristic(HRM);
     c.addEventListener('characteristicvaluechanged',onHr);await c.startNotifications();
     chip('cHr',true,dev.name||'HR');log('เชื่อมต่อ '+(dev.name||'HR'));
@@ -326,7 +328,13 @@ async function keepAwake(){try{if('wakeLock' in navigator&&!wl){wl=await navigat
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&st.secs)keepAwake()});
 
 /* ---------- Wiring ---------- */
-$('cTm').onclick=connectTm;$('cSt').onclick=connectStryd;$('cHr').onclick=connectHr;
+/* tap a connected chip = disconnect; leaving the page releases every device so the treadmill advertises again */
+const drop=id=>{const d=devs[id];devs[id]=null;try{if(d&&d.gatt.connected)d.gatt.disconnect()}catch(e){}};
+const toggle=(id,fn)=>()=>{const d=devs[id];if(d&&d.gatt.connected){drop(id);log('ตัดการเชื่อมต่อ '+(d.name||id))}else fn()};
+$('cTm').onclick=toggle('cTm',connectTm);$('cSt').onclick=toggle('cSt',connectStryd);$('cHr').onclick=toggle('cHr',connectHr);
+$('bDrop').onclick=()=>{['cTm','cSt','cHr'].forEach(drop);log('ตัดการเชื่อมต่อทั้งหมด')};
+window.addEventListener('pagehide',()=>['cTm','cSt','cHr'].forEach(drop));
+window.addEventListener('beforeunload',()=>['cTm','cSt','cHr'].forEach(drop));
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setSpeed((st.tgt??st.speed??tm.spd.min)+parseFloat(b.dataset.s)));
 document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>setInc(b.dataset.abs?parseFloat(b.dataset.i):st.incT+parseFloat(b.dataset.i)));
 $('spdPre').innerHTML=[6,7,8,9,10,11,12].map(v=>`<button data-p="${v}">${v.toFixed(1)}</button>`).join('');
