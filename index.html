@@ -534,7 +534,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const today=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const RUN=['Run','VirtualRun','TrailRun'];
 const wk={steps:[],i:0,left:0,on:false,ac:null};
-const wkMsg=t=>{$('wkMsg').textContent=t};
+const wkMsg=t=>{$('wkMsg').textContent=t;if(!wk.steps.length)$('pfInfo').textContent=t};
 function mkStep(s,ftp){
   let lo=null,hi=null,hlo=null,hhi=null;const R=s._power,P=s.power,H=s._hr;
   if(R&&(R.value!=null||R.start!=null)){lo=R.start??R.value;hi=R.end??R.value}
@@ -732,7 +732,8 @@ $('bStop').onclick=async()=>{if(!tm.cp)return;st.tgt=null;if(await ensureCtl())c
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
 $('wkDate').value=today();$('bWkLoad').onclick=loadPlan;
-$('sKey').value=KEY;$('sKey').onchange=e=>{KEY=e.target.value.trim();try{localStorage.setItem('tm-icu-key',KEY)}catch(x){}};
+$('sKey').value=KEY;$('sKey').onchange=e=>{KEY=e.target.value.trim();try{localStorage.setItem('tm-icu-key',KEY)}catch(x){}if(KEY)loadPlan()};
+if(KEY)loadPlan();else wkMsg('ใส่ intervals.icu API key ในตั้งค่า แล้วแผนวันนี้จะขึ้นเอง');
 $('bWkPlay').onclick=async()=>{
   try{wk.ac=wk.ac||new(window.AudioContext||window.webkitAudioContext)();wk.ac.resume()}catch(e){}
   if(wk.i>=wk.steps.length)goStep(0);
