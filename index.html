@@ -87,6 +87,24 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 </div>
 
 <style>
+.charts{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.chh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.chh h2{font-size:17px;margin:0}
+.ch{position:relative;height:130px;margin-top:6px;border-top:1px solid var(--line)}
+.ch>svg{position:absolute;inset:0;width:100%;height:100%}
+.chh select{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 8px}
+#dfaNow{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+</style>
+<div class="charts">
+  <div class="chh"><h2>กราฟเซสชัน</h2><span id="dfaNow">α1 – · artifact –</span></div>
+  <div class="ch" id="chHr"><svg></svg></div>
+  <div class="ch" id="chA1"><svg></svg></div>
+  <div class="chh" style="margin-top:8px"><select id="selM" aria-label="metric จาก Stryd">
+    <option value="pw">Power (W)</option><option value="pct">%CP</option><option value="ss">ความเร็ว Stryd (km/h)</option><option value="sp">ความเร็วลู่ (km/h)</option>
+  </select><button id="bClr" style="min-height:40px">ล้างกราฟ</button></div>
+  <div class="ch" id="chM"><svg></svg></div>
+</div>
+<style>
 .ctl{margin-top:12px;display:grid;gap:8px}
 .r{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .r button{font-size:18px;font-weight:600}
@@ -194,7 +212,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},wkMode:'manual',pcal:null,vmax:16};
+const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},wkMode:'manual',pcal:null,vmax:16,metric:'pw'};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
 if(!S.cal||typeof S.cal.k!=='number')S.cal={k:1,date:null};
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
@@ -325,7 +343,82 @@ async function connectStryd(){
 }
 
 /* ---------- HR strap ---------- */
-function onHr(e){const v=e.target.value,f=v.getUint8(0);st.hr=f&1?v.getUint16(1,true):v.getUint8(1);render()}
+function onHr(e){
+  const v=e.target.value,f=v.getUint8(0);let o=1;
+  if(f&1){st.hr=v.getUint16(1,true);o=3}else{st.hr=v.getUint8(1);o=2}
+  if(f&8)o+=2;
+  if(f&16){const now=Date.now();while(o+1<v.byteLength){addRR(v.getUint16(o,true)/1024*1000,now);o+=2}}
+  render();
+}
+/* ---------- RR -> DFA alpha1 (2-min window, box sizes 4-16) ---------- */
+const rr={acc:[],art:[],a1:null,artPct:null,lastCalc:0,any:false};
+function addRR(ms,now){
+  rr.any=true;
+  const last=rr.acc.slice(-5).map(x=>x.v).sort((a,b)=>a-b),ref=last.length?last[Math.floor(last.length/2)]:null;
+  if(ms<300||ms>2000||(ref&&last.length>=3&&Math.abs(ms-ref)/ref>0.2)){rr.art.push(now)}else rr.acc.push({t:now,v:ms});
+  const cut=now-120000;rr.acc=rr.acc.filter(x=>x.t>=cut);rr.art=rr.art.filter(t=>t>=cut);
+}
+function dfaA1(x){
+  const N=x.length,m=x.reduce((a,b)=>a+b,0)/N,y=new Float64Array(N);let c=0;for(let i=0;i<N;i++){c+=x[i]-m;y[i]=c}
+  const L=[],F=[];
+  for(let n=4;n<=16;n++){const k=Math.floor(N/n);if(k<2)continue;let s=0;
+    const sx=n*(n-1)/2,sxx=(n-1)*n*(2*n-1)/6,den=n*sxx-sx*sx;
+    for(let b=0;b<k;b++){let sy=0,sxy=0;const o=b*n;for(let i=0;i<n;i++){sy+=y[o+i];sxy+=i*y[o+i]}
+      const sl=(n*sxy-sx*sy)/den,ic=(sy-sl*sx)/n;for(let i=0;i<n;i++){const r=y[o+i]-(ic+sl*i);s+=r*r}}
+    F.push(Math.log10(Math.sqrt(s/(k*n))));L.push(Math.log10(n))}
+  const q=L.length,mx=L.reduce((a,b)=>a+b)/q,my=F.reduce((a,b)=>a+b)/q;let nu=0,dd=0;for(let i=0;i<q;i++){nu+=(L[i]-mx)*(F[i]-my);dd+=(L[i]-mx)**2}
+  return nu/dd;
+}
+function calcDfa(){
+  const now=Date.now();if(now-rr.lastCalc<5000)return;rr.lastCalc=now;
+  const n=rr.acc.length,a=rr.art.length;
+  if(!rr.any){$('dfaNow').textContent='α1 – · ต่อสายคาดอกที่ส่ง RR (เช่น Polar H10)';return}
+  rr.artPct=n+a?a/(n+a)*100:null;
+  if(n<100||rr.acc[n-1].t-rr.acc[0].t<90000){rr.a1=null;$('dfaNow').textContent=`α1 กำลังเก็บข้อมูล… (${n} beats)`;return}
+  rr.a1=dfaA1(rr.acc.map(x=>x.v));
+  $('dfaNow').innerHTML=`α1 <b style="color:${rr.a1<0.5?'var(--bad)':rr.a1<0.75?'var(--warn)':'var(--ok)'}">${rr.a1.toFixed(2)}</b> · artifact ${rr.artPct.toFixed(1)}%${rr.artPct>5?' ⚠︎':''}`;
+}
+/* ---------- Session charts ---------- */
+const sess={t0:null,pts:[]};
+const fmtA=s=>{s=Math.round(s);const m=Math.floor(s/60);return m>=60?`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}h`:`${m}:${String(s%60).padStart(2,'0')}`};
+function sample(){
+  const hr=st.hr??(S.tmhr?st.tmHr:null),pw=avg3(st.pw),ssp=avg3(st.ss),sp=st.speed;
+  if(!((sp||0)>0.5||hr!=null||pw!=null))return;
+  const now=Date.now();if(sess.t0==null)sess.t0=now;
+  sess.pts.push({t:(now-sess.t0)/1000,hr,a1:rr.artPct!=null&&rr.artPct<=10?rr.a1:null,pw:pw==null?null:Math.round(pw),pct:pw==null?null:pw/S.cp*100,ss:ssp,sp:sp>0.5?(calOn()?toTrue(sp):sp):null});
+}
+function drawChart(el,key,o){
+  const svg=el.querySelector('svg'),W=el.clientWidth,H=el.clientHeight;if(!W)return;
+  const pts=sess.pts,L=34,R=8,T=16,B=16,pw=W-L-R,ph=H-T-B;
+  const vals=pts.map(p=>p[key]).filter(v=>v!=null);
+  let lo=o.lo,hi=o.hi;
+  if(lo==null||hi==null){let mn=vals.length?Math.min(...vals):0,mx=vals.length?Math.max(...vals):1;(o.refs||[]).forEach(r=>{mn=Math.min(mn,r.v);mx=Math.max(mx,r.v)});if(o.band){mn=Math.min(mn,o.band[0]);mx=Math.max(mx,o.band[1])}const sp=o.span||1;if(mx-mn<sp){const c=(mx+mn)/2;mn=c-sp/2;mx=c+sp/2}const pad=(mx-mn)*0.1;lo=lo??mn-pad;hi=hi??mx+pad}
+  const tmax=Math.max(60,pts.length?pts[pts.length-1].t:60);
+  const X=t=>L+t/tmax*pw,Y=v=>T+(1-(Math.min(hi,Math.max(lo,v))-lo)/(hi-lo))*ph;
+  const step=Math.max(1,Math.ceil(pts.length/pw));let d='',pen=false;
+  for(let i=0;i<pts.length;i+=step){const seg=pts.slice(i,i+step).filter(p=>p[key]!=null);
+    if(!seg.length){pen=false;continue}
+    const v=seg.reduce((a,p)=>a+p[key],0)/seg.length,x=X(seg[seg.length-1].t);
+    d+=(pen?'L':'M')+x.toFixed(1)+' '+Y(v).toFixed(1);pen=true}
+  const fv=v=>o.fmt?o.fmt(v):Math.round(v);
+  let s='';
+  if(o.band)s+=`<rect x="${L}" y="${Y(o.band[1])}" width="${pw}" height="${Math.max(0,Y(o.band[0])-Y(o.band[1]))}" fill="rgba(62,224,143,.15)"/>`;
+  (o.refs||[]).forEach(r=>{const y=Y(r.v);s+=`<line x1="${L}" x2="${L+pw}" y1="${y}" y2="${y}" stroke="${r.c}" stroke-dasharray="4 4" stroke-width="1"/><text x="${L+pw}" y="${y-3}" fill="${r.c}" font-size="11" text-anchor="end">${r.t}</text>`});
+  s+=`<text x="${L-4}" y="${T+4}" fill="#8aa0ab" font-size="11" text-anchor="end">${fv(hi)}</text><text x="${L-4}" y="${T+ph}" fill="#8aa0ab" font-size="11" text-anchor="end">${fv(lo)}</text>`;
+  s+=`<text x="${L}" y="${H-3}" fill="#8aa0ab" font-size="11">0:00</text><text x="${L+pw}" y="${H-3}" fill="#8aa0ab" font-size="11" text-anchor="end">${fmtA(tmax)}</text>`;
+  s+=`<text x="${L}" y="12" fill="${o.c}" font-size="12" font-weight="600">${o.name}</text>`;
+  const last=vals.length?vals[vals.length-1]:null;
+  if(last!=null)s+=`<text x="${L+pw}" y="12" fill="${o.c}" font-size="12" font-weight="600" text-anchor="end">${fv(last)}</text>`;
+  if(d)s+=`<path d="${d}" fill="none" stroke="${o.c}" stroke-width="2" stroke-linejoin="round"/>`;
+  else s+=`<text x="${L+pw/2}" y="${T+ph/2}" fill="#8aa0ab" font-size="12" text-anchor="middle">ยังไม่มีข้อมูล</text>`;
+  svg.innerHTML=s;
+}
+const MET={pw:{name:'Power (W)',c:'#3ee08f',span:60,band:()=>[S.lo*S.cp/100,S.hi*S.cp/100]},pct:{name:'%CP',c:'#3ee08f',span:20,band:()=>[S.lo,S.hi],refs:()=>[{v:100,t:'CP',c:'#ffb020'}]},ss:{name:'ความเร็ว Stryd (km/h)',c:'#4cb8ff',span:3,fmt:v=>v.toFixed(1)},sp:{name:'ความเร็วลู่ (km/h)',c:'#c79bff',span:3,fmt:v=>v.toFixed(1)}};
+function drawCharts(){
+  drawChart($('chHr'),'hr',{name:'HR (bpm)',c:'#ff6b6b',span:30,refs:[{v:S.cap,t:'cap '+S.cap,c:'#ff6b6b'}]});
+  drawChart($('chA1'),'a1',{name:'DFA α1',c:'#ffd166',lo:0.2,hi:1.5,fmt:v=>v.toFixed(2),refs:[{v:0.75,t:'VT1 0.75',c:'#3ee08f'},{v:0.5,t:'VT2 0.5',c:'#ff4d4d'}]});
+  const m=MET[S.metric]||MET.pw;drawChart($('chM'),S.metric,{name:m.name,c:m.c,fmt:m.fmt,span:m.span,band:m.band&&m.band(),refs:m.refs&&m.refs()});
+}
 async function connectHr(){
   if(!navigator.bluetooth)return noBT();
   try{
@@ -384,8 +477,9 @@ setInterval(()=>{
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
   if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
-  render();wkTick();
+  render();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
 },1000);
+let tickN=0;
 
 /* ---------- Wake lock ---------- */
 let wl=null;
@@ -603,6 +697,9 @@ $('bWkNx').onclick=()=>goStep(wk.i+1);$('bWkPrev').onclick=()=>goStep(wk.i-1);
 $('bCal').onclick=calibrate;
 $('bCalReset').onclick=()=>{S.cal={k:1,date:null};save();calText();$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ';$('calBar').style.width='0';render()};
 calText();
+$('selM').value=S.metric;$('selM').onchange=e=>{S.metric=e.target.value;save();drawCharts()};
+$('bClr').onclick=()=>{sess.t0=null;sess.pts=[];drawCharts()};
+new ResizeObserver(()=>drawCharts()).observe($('chHr'));
 $('sTmHr').checked=S.tmhr;$('sTmHr').onchange=e=>{S.tmhr=e.target.checked;save();render()};
 if(!navigator.bluetooth)noBT();
 render();
