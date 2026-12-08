@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0f12">
+<title>Treadmill Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: treadmill console, calm until something needs attention
+   IDEA: the LED console of the treadmill itself
+   PICTURE: big live numbers + a CP zone strip
+   COLOUR: near-black panel, phosphor green for "in zone", amber warn, red stop
+   LAYOUT: metrics on top, controls in thumb reach at the bottom */
+:root{--bg:#0b0f12;--panel:#141a1f;--line:#24303a;--ink:#e8f0f2;--dim:#8aa0ab;--ok:#3ee08f;--warn:#ffb020;--bad:#ff4d4d;--blue:#4cb8ff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Chakra Petch",system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 12px) env(safe-area-inset-left)}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--panel);border-radius:12px;min-height:48px;padding:0 12px;cursor:pointer}
+button:active{transform:scale(.97)}button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.wrap{max-width:720px;margin:0 auto;padding:12px 14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{min-height:40px;font-size:14px;display:flex;align-items:center;gap:6px}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--dim);display:inline-block}
+.chip.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+#nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
+</style>
+<div class="top">
+  <h1>Treadmill Control</h1>
+  <div class="chips">
+    <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
+    <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
+    <button class="chip" id="cHr"><i></i><span>HR</span></button>
+  </div>
+</div>
+<div id="nobt">เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth — บน iPhone ให้เปิดหน้านี้ในแอป <b>Bluefy</b> (Safari ใช้ไม่ได้)</div>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.m{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.m small{color:var(--dim);font-size:13px;display:block}
+.m b{font-size:clamp(34px,11vw,54px);line-height:1.05;font-weight:700;font-variant-numeric:tabular-nums;display:block}
+.m em{font-style:normal;color:var(--dim);font-size:14px}
+.m.big{grid-column:1/-1}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.row3 .m b{font-size:clamp(22px,7vw,30px)}
+#mPow.ok b{color:var(--ok)}#mPow.hi b{color:var(--warn)}#mHr.bad b{color:var(--bad)}
+</style>
+<div class="grid">
+  <div class="m" id="mSpd"><small>ความเร็วลู่ km/h</small><b id="vSpd">–</b><em>เป้า <span id="vTgt">–</span> · <span id="vPace">–</span></em></div>
+  <div class="m" id="mSsp"><small>ความเร็ว Stryd km/h (3s)</small><b id="vSsp">–</b><em><span id="vSpace">–</span> · <span id="vDiff">–</span></em></div>
+  <div class="m" id="mPow"><small>Stryd power (3s)</small><b id="vPow">–</b><em><span id="vPct">–</span> · <span id="vZone">–</span></em></div>
+  <div class="m" id="mHr"><small>HR bpm</small><b id="vHr">–</b><em>cap <span id="vCap">–</span></em></div>
+</div>
+<div class="row3">
+  <div class="m"><small>ความชัน %</small><b id="vInc">–</b><em>เป้า <span id="vIncT">0.0</span></em></div>
+  <div class="m"><small>เวลา</small><b id="vTime">0:00</b><em>เฉลี่ย <span id="vAvg">–</span> W</em></div>
+  <div class="m"><small>ระยะ km</small><b id="vDist">0.00</b><em>Stryd <span id="vSdist">–</span></em></div>
+</div>
+
+<style>
+.zone{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.track{position:relative;height:22px;border-radius:11px;background:linear-gradient(90deg,#1d2a33 0%,#1d2a33 100%);overflow:hidden}
+.band{position:absolute;top:0;bottom:0;background:rgba(62,224,143,.28);border-left:2px solid var(--ok);border-right:2px solid var(--ok)}
+.cpline{position:absolute;top:0;bottom:0;width:2px;background:var(--warn)}
+.mk{position:absolute;top:-3px;width:6px;height:28px;margin-left:-3px;border-radius:3px;background:var(--ink);box-shadow:0 0 8px #fff;transition:left .4s}
+.scale{position:relative;height:18px;color:var(--dim);font-size:12px;margin-top:4px}.scale span{position:absolute;transform:translateX(-50%)}.scale span:first-child{transform:none}.scale span:last-child{transform:translateX(-100%)}
+#alert{margin-top:8px;border-radius:12px;padding:10px 12px;font-weight:600;display:none}
+#alert.warn{display:block;background:#3a2a07;color:#ffd27a;border:1px solid var(--warn)}
+#alert.bad{display:block;background:#3a0f0f;color:#ffb3b3;border:1px solid var(--bad)}
+</style>
+<div class="zone">
+  <small style="color:var(--dim);font-size:13px">%CP — แถบเขียว = ช่วง Easy (Palladino ≤ VT1), เส้นเหลือง = CP</small>
+  <div class="track" id="track"><div class="band" id="band"></div><div class="cpline" id="cpl"></div><div class="mk" id="mk" style="left:0"></div></div>
+  <div class="scale"><span style="left:0">0%</span><span style="left:38.46%">50%</span><span style="left:76.92%">100%</span><span style="left:100%">130%</span></div>
+  <div id="alert"></div>
+</div>
+
+<style>
+.ctl{margin-top:12px;display:grid;gap:8px}
+.r{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.r button{font-size:18px;font-weight:600}
+.pre{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}.pre button{flex:none;min-width:58px}
+.go{grid-template-columns:1fr 1fr 1.4fr}.go button{white-space:nowrap;padding:0 6px}
+.go .s{background:#0f2a1c;border-color:var(--ok);color:var(--ok)}
+.go .p{background:#2a2207;border-color:var(--warn);color:var(--warn)}
+.go .x{background:#3a0f0f;border-color:var(--bad);color:#fff;font-size:20px;font-weight:700}
+.lab{color:var(--dim);font-size:13px;margin:4px 0 -2px}
+</style>
+<div class="ctl">
+  <div class="lab">ความเร็ว (km/h)</div>
+  <div class="r"><button data-s="-0.5">−0.5</button><button data-s="-0.1">−0.1</button><button data-s="0.1">+0.1</button><button data-s="0.5">+0.5</button></div>
+  <div class="pre" id="spdPre"></div>
+  <div class="lab">ความชัน (%)</div>
+  <div class="r"><button data-i="-0.5">−0.5</button><button data-i="0" data-abs="1">0%</button><button data-i="1" data-abs="1">1%</button><button data-i="0.5">+0.5</button></div>
+  <div class="r go"><button class="s" id="bStart">▶ Start</button><button class="p" id="bPause">❚❚ Pause</button><button class="x" id="bStop">■ STOP</button></div>
+  <small style="color:var(--dim);font-size:13px">ใช้กุญแจ/เชือกนิรภัยของลู่วิ่งทุกครั้ง แอปนี้ไม่ใช่ระบบหยุดฉุกเฉิน</small>
+</div>
+
+<style>
+details{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+.set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+.set label{font-size:13px;color:var(--dim);display:grid;gap:4px}
+.set input[type=number]{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+.chk{grid-column:1/-1;display:flex!important;align-items:center;gap:8px;color:var(--ink)!important;font-size:15px!important}
+.chk input{width:22px;height:22px}
+#log{font-size:12px;color:var(--dim);white-space:pre-wrap;max-height:140px;overflow:auto;margin:8px 0 0}
+</style>
+<details>
+  <summary>ตั้งค่า</summary>
+  <div class="set">
+    <label>CP (W, Stryd)<input type="number" id="sCp" inputmode="numeric"></label>
+    <label>HR cap (bpm)<input type="number" id="sCap" inputmode="numeric"></label>
+    <label>Easy ล่าง (%CP)<input type="number" id="sLo" inputmode="numeric"></label>
+    <label>Easy บน (%CP)<input type="number" id="sHi" inputmode="numeric"></label>
+    <label class="chk"><input type="checkbox" id="sAuto">ลดความเร็วอัตโนมัติ 0.2 km/h ทุก 15 วิ เมื่อ HR เกิน cap</label>
+  </div>
+</details>
+<details>
+  <summary>Log</summary>
+  <pre id="log"></pre>
+</details>
+
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={cp:255,lo:65,hi:80,cap:144,auto:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
+
+const FTMS=0x1826,TD=0x2acd,CPC=0x2ad9,SR=0x2ad4,IR=0x2ad5,FST=0x2ada,CPS=0x1818,CPM=0x2a63,RSC=0x1814,RSCM=0x2a53,HRS=0x180d,HRM=0x2a37;
+const RES={1:'success',2:'not supported',3:'invalid parameter',4:'operation failed',5:'control not permitted'};
+const tm={cp:null,ctl:false,spd:{min:0.5,max:20,inc:0.1},inc:{min:0,max:15,inc:0.5}};
+const st={speed:null,inc:null,dist:null,tmHr:null,hr:null,tgt:null,incT:0,secs:0,locDist:0,pw:[],sum:0,n:0,ss:[],sDist0:null,sDist:null};
+const avg3=a=>a.length?a.reduce((s,x)=>s+x[1],0)/a.length:null;
+let lastAuto=0;
+
+function log(t){const l=$('log');const d=new Date();l.textContent=`${d.toLocaleTimeString()} ${t}\n`+l.textContent.slice(0,4000)}
+function chip(id,on,name){const c=$(id);c.classList.toggle('on',on);if(name)c.querySelector('span').textContent=name}
+
+/* ---------- FTMS control point: one command at a time, wait for indication ---------- */
+let q=Promise.resolve(),pend=null;
+function cpWrite(bytes,label){
+  q=q.then(()=>new Promise(res=>{
+    if(!tm.cp){res(false);return}
+    const t=setTimeout(()=>{pend=null;log(label+': ไม่มีการตอบกลับ');res(false)},3000);
+    pend={op:bytes[0],done:ok=>{clearTimeout(t);pend=null;res(ok)}};
+    const data=new Uint8Array(bytes);
+    const w=tm.cp.writeValueWithResponse?tm.cp.writeValueWithResponse(data):tm.cp.writeValue(data);
+    w.catch(e=>{clearTimeout(t);pend=null;log(label+' ล้มเหลว: '+e.message);res(false)});
+  }));
+  return q;
+}
+function onCp(e){
+  const v=e.target.value;if(v.byteLength<3||v.getUint8(0)!==0x80)return;
+  const op=v.getUint8(1),r=v.getUint8(2);
+  if(r!==1)log(`คำสั่ง 0x${op.toString(16)}: ${RES[r]||r}`);
+  if(pend&&pend.op===op)pend.done(r===1);
+}
+async function ensureCtl(){if(!tm.ctl)tm.ctl=await cpWrite([0x00],'Request control');return tm.ctl}
+
+let spdT,incT;
+function setSpeed(v){
+  if(!tm.cp){log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return}
+  v=Math.min(tm.spd.max,Math.max(tm.spd.min,v));v=Math.round(v*10)/10;
+  st.tgt=v;render();clearTimeout(spdT);
+  spdT=setTimeout(async()=>{if(await ensureCtl()){const x=Math.round(v*100);cpWrite([0x02,x&255,(x>>8)&255],'Set speed')}},250);
+}
+function setInc(v){
+  if(!tm.cp){log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return}
+  v=Math.min(tm.inc.max,Math.max(tm.inc.min,v));v=Math.round(v*2)/2;
+  st.incT=v;render();clearTimeout(incT);
+  incT=setTimeout(async()=>{if(await ensureCtl()){const x=Math.round(v*10)&0xffff;cpWrite([0x03,x&255,x>>8],'Set incline')}},250);
+}
+
+/* ---------- Treadmill ---------- */
+function onTD(e){
+  const v=e.target.value;if(v.byteLength<2)return;
+  let o=0;const f=v.getUint16(0,true);o=2;
+  const has=b=>(f>>b)&1,ok=n=>o+n<=v.byteLength;
+  if(!has(0)&&ok(2)){st.speed=v.getUint16(o,true)/100;o+=2}
+  if(has(1)&&ok(2))o+=2;
+  if(has(2)&&ok(3)){st.dist=v.getUint16(o,true)+(v.getUint8(o+2)<<16);o+=3}
+  if(has(3)&&ok(4)){st.inc=v.getInt16(o,true)/10;o+=4}
+  if(has(4)&&ok(4))o+=4;
+  if(has(5)&&ok(1))o+=1;
+  if(has(6)&&ok(1))o+=1;
+  if(has(7)&&ok(5))o+=5;
+  if(has(8)&&ok(1)){const h=v.getUint8(o);st.tmHr=h||null;o+=1}
+  render();
+}
+function onStatus(e){
+  const v=e.target.value,c=v.getUint8(0);
+  if(c===0x05&&v.byteLength>=3){st.tgt=v.getUint16(1,true)/100;render()}
+  else if(c===0x06&&v.byteLength>=3){st.incT=v.getInt16(1,true)/10;render()}
+  else if(c===0x03)log('หยุดด้วยกุญแจนิรภัย');
+  else if(c===0x02)log(v.getUint8(1)===2?'ลู่วิ่ง Pause':'ลู่วิ่ง Stop');
+  else if(c===0x04)log('ลู่วิ่งเริ่มเดิน');
+  else if(c===0xff){tm.ctl=false;log('เสียสิทธิ์ควบคุม (กดปุ่มที่เครื่อง?) — จะขอใหม่อัตโนมัติ')}
+}
+async function connectTm(){
+  if(!navigator.bluetooth)return noBT();
+  try{
+    const dev=await navigator.bluetooth.requestDevice({filters:[{services:[FTMS]}]});
+    dev.addEventListener('gattserverdisconnected',()=>{tm.cp=null;tm.ctl=false;chip('cTm',false,'ลู่วิ่ง');log('ลู่วิ่งตัดการเชื่อมต่อ')});
+    const srv=await(await dev.gatt.connect()).getPrimaryService(FTMS);
+    const td=await srv.getCharacteristic(TD);td.addEventListener('characteristicvaluechanged',onTD);await td.startNotifications();
+    try{const r=await(await srv.getCharacteristic(SR)).readValue();tm.spd={min:r.getUint16(0,true)/100,max:r.getUint16(2,true)/100,inc:r.getUint16(4,true)/100||0.1}}catch(e){}
+    try{const r=await(await srv.getCharacteristic(IR)).readValue();tm.inc={min:r.getInt16(0,true)/10,max:r.getInt16(2,true)/10,inc:r.getUint16(4,true)/10||0.5}}catch(e){}
+    try{const s=await srv.getCharacteristic(FST);s.addEventListener('characteristicvaluechanged',onStatus);await s.startNotifications()}catch(e){}
+    const cp=await srv.getCharacteristic(CPC);cp.addEventListener('characteristicvaluechanged',onCp);await cp.startNotifications();tm.cp=cp;
+    chip('cTm',true,dev.name||'ลู่วิ่ง');
+    log(`เชื่อมต่อ ${dev.name||'ลู่วิ่ง'} · ความเร็ว ${tm.spd.min}–${tm.spd.max} km/h · ชัน ${tm.inc.min}–${tm.inc.max}%`);
+    log(await ensureCtl()?'ได้สิทธิ์ควบคุมแล้ว':'ยังไม่ได้สิทธิ์ควบคุม — ลองกด Start ที่แอป');
+  }catch(e){if(e.name!=='NotFoundError')log('ลู่วิ่ง: '+e.message)}
+}
+
+/* ---------- Stryd (Cycling Power Service) ---------- */
+function onPow(e){
+  const v=e.target.value;if(v.byteLength<4)return;
+  const p=v.getInt16(2,true),now=Date.now();
+  st.pw.push([now,p]);st.pw=st.pw.filter(x=>now-x[0]<=3000);
+  if((st.speed||0)>0.5){st.sum+=p;st.n++}
+  render();
+}
+/* Stryd speed + distance (Running Speed and Cadence Service) */
+function onRsc(e){
+  const v=e.target.value;if(v.byteLength<4)return;
+  const f=v.getUint8(0),now=Date.now();
+  st.ss.push([now,v.getUint16(1,true)/256*3.6]);st.ss=st.ss.filter(x=>now-x[0]<=3000);
+  let o=4;if(f&1)o+=2;
+  if(f&2&&o+4<=v.byteLength){const d=v.getUint32(o,true)/10;if(st.sDist0==null)st.sDist0=d;st.sDist=d-st.sDist0}
+  render();
+}
+async function connectStryd(){
+  if(!navigator.bluetooth)return noBT();
+  try{
+    const dev=await navigator.bluetooth.requestDevice({filters:[{services:[CPS]}],optionalServices:[RSC]});
+    dev.addEventListener('gattserverdisconnected',()=>{chip('cSt',false,'Stryd');log('Stryd ตัดการเชื่อมต่อ')});
+    const gs=await dev.gatt.connect();
+    const c=await(await gs.getPrimaryService(CPS)).getCharacteristic(CPM);
+    c.addEventListener('characteristicvaluechanged',onPow);await c.startNotifications();
+    try{const r=await(await gs.getPrimaryService(RSC)).getCharacteristic(RSCM);r.addEventListener('characteristicvaluechanged',onRsc);await r.startNotifications()}
+    catch(e){log('Stryd ไม่ได้ส่งความเร็ว (RSC) — แสดงแค่ power')}
+    chip('cSt',true,dev.name||'Stryd');log('เชื่อมต่อ '+(dev.name||'Stryd'));
+  }catch(e){if(e.name!=='NotFoundError')log('Stryd: '+e.message)}
+}
+
+/* ---------- HR strap ---------- */
+function onHr(e){const v=e.target.value,f=v.getUint8(0);st.hr=f&1?v.getUint16(1,true):v.getUint8(1);render()}
+async function connectHr(){
+  if(!navigator.bluetooth)return noBT();
+  try{
+    const dev=await navigator.bluetooth.requestDevice({filters:[{services:[HRS]}]});
+    dev.addEventListener('gattserverdisconnected',()=>{st.hr=null;chip('cHr',false,'HR');log('HR ตัดการเชื่อมต่อ')});
+    const c=await(await(await dev.gatt.connect()).getPrimaryService(HRS)).getCharacteristic(HRM);
+    c.addEventListener('characteristicvaluechanged',onHr);await c.startNotifications();
+    chip('cHr',true,dev.name||'HR');log('เชื่อมต่อ '+(dev.name||'HR'));
+  }catch(e){if(e.name!=='NotFoundError')log('HR: '+e.message)}
+}
+function noBT(){$('nobt').style.display='block';log('ไม่มี Web Bluetooth')}
+
+/* ---------- Render ---------- */
+const fmtT=s=>{s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
+const pace=k=>{if(!k||k<0.5)return'–';const s=Math.round(3600/k);return`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}/km`};
+function zoneName(p){if(p<S.lo)return'ต่ำกว่า Easy';if(p<=S.hi)return'Easy ≤ VT1';if(p<90)return'Heavy (เกิน VT1)';if(p<=100)return'Threshold';if(p<=115)return'Interval';return'Repetition'}
+function render(){
+  const sp=st.speed;
+  $('vSpd').textContent=sp==null?'–':sp.toFixed(1);
+  $('vTgt').textContent=st.tgt==null?'–':st.tgt.toFixed(1);
+  $('vPace').textContent=pace(sp);
+  const ssp=avg3(st.ss);
+  $('vSsp').textContent=ssp==null?'–':ssp.toFixed(1);
+  $('vSpace').textContent=pace(ssp);
+  $('vDiff').textContent=ssp!=null&&sp>0.5?`ต่างจากลู่ ${ssp>=sp?'+':''}${((ssp/sp-1)*100).toFixed(1)}%`:'–';
+  $('vSdist').textContent=st.sDist==null?'–':(st.sDist/1000).toFixed(2);
+  $('vInc').textContent=st.inc==null?'–':st.inc.toFixed(1);
+  $('vIncT').textContent=st.incT.toFixed(1);
+  const pw=st.pw.length?Math.round(st.pw.reduce((a,x)=>a+x[1],0)/st.pw.length):null;
+  const pct=pw==null?null:pw/S.cp*100;
+  $('vPow').textContent=pw==null?'–':pw;
+  $('vPct').textContent=pct==null?'–':Math.round(pct)+'% CP';
+  $('vZone').textContent=pct==null?'–':zoneName(pct);
+  $('mPow').className='m'+(pct==null?'':pct>S.hi?' hi':pct>=S.lo?' ok':'');
+  $('vAvg').textContent=st.n?Math.round(st.sum/st.n):'–';
+  const hr=st.hr??st.tmHr;
+  $('vHr').textContent=hr==null?'–':hr;$('vCap').textContent=S.cap;
+  $('mHr').className='m'+(hr!=null&&hr>S.cap?' bad':'');
+  $('vTime').textContent=fmtT(st.secs);
+  $('vDist').textContent=((st.dist??st.locDist)/1000).toFixed(2);
+  const W=130;$('band').style.left=S.lo/W*100+'%';$('band').style.width=(S.hi-S.lo)/W*100+'%';$('cpl').style.left=100/W*100+'%';
+  $('mk').style.left=(pct==null?0:Math.min(pct,W)/W*100)+'%';
+  const a=$('alert');
+  if(hr!=null&&hr>S.cap){a.className='bad';a.textContent=`HR ${hr} เกิน cap ${S.cap} — ลดความเร็วลง`}
+  else if(pct!=null&&pct>S.hi&&(sp||0)>0.5){a.className='warn';a.textContent=`วัตต์ ${Math.round(pct)}% CP เกินช่วง Easy (${S.hi}%)`}
+  else{a.className='';a.textContent=''}
+}
+
+/* ---------- 1 s tick: time, fallback distance, auto-slow ---------- */
+setInterval(()=>{
+  const sp=st.speed||0;
+  if(sp>0.5){st.secs++;st.locDist+=sp/3.6}
+  const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
+  const hr=st.hr??st.tmHr;
+  if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
+  render();
+},1000);
+
+/* ---------- Wake lock ---------- */
+let wl=null;
+async function keepAwake(){try{if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&st.secs)keepAwake()});
+
+/* ---------- Wiring ---------- */
+$('cTm').onclick=connectTm;$('cSt').onclick=connectStryd;$('cHr').onclick=connectHr;
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setSpeed((st.tgt??st.speed??tm.spd.min)+parseFloat(b.dataset.s)));
+document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>setInc(b.dataset.abs?parseFloat(b.dataset.i):st.incT+parseFloat(b.dataset.i)));
+$('spdPre').innerHTML=[6,7,8,9,10,11,12].map(v=>`<button data-p="${v}">${v.toFixed(1)}</button>`).join('');
+$('spdPre').querySelectorAll('button').forEach(b=>b.onclick=()=>setSpeed(parseFloat(b.dataset.p)));
+$('bStart').onclick=async()=>{keepAwake();if(!tm.cp)return log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');if(await ensureCtl())cpWrite([0x07],'Start')};
+$('bPause').onclick=async()=>{if(tm.cp&&await ensureCtl())cpWrite([0x08,0x02],'Pause')};
+$('bStop').onclick=async()=>{if(!tm.cp)return;st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
+[['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
+$('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
+if(!navigator.bluetooth)noBT();
+render();
+}
+</script>
+</body>
+</html>
