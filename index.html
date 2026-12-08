@@ -22,6 +22,24 @@ button:active{transform:scale(.97)}button:focus-visible,input:focus-visible{outl
 .wrap{max-width:720px;margin:0 auto;padding:12px 14px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<style>
+/* phone: one column in the original order; iPad landscape: controls left, plan + charts right */
+.wrap{display:flex;flex-direction:column}.colL,.colR{display:contents}
+.top{order:1}#nobt{order:2}.grid{order:3}.row3{order:4}.zone{order:5}.planbox{order:6}.sess{order:7}.ctl{order:8}.wk{order:9}.cal{order:10}.dset{order:11}.dlog{order:12}
+@media (min-width:900px) and (orientation:landscape){
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);column-gap:16px;align-items:start;max-width:1400px}
+  .colL,.colR{display:block}
+  .wrap .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .wrap .m b{font-size:clamp(30px,3.6vw,46px)}.wrap .row3 .m b{font-size:clamp(22px,2.4vw,30px)}
+  .wrap .m em{font-size:13px}
+  .wrap .ch{height:100px}.wrap #chPlan{height:110px}
+  .wrap .colR .charts:first-child{margin-top:4px}
+  .wrap #wkSteps,.wrap #wkNote{display:none}
+  .wrap .wk:has(#wkPlayer:not([hidden])) #wkList,.wrap .wk:has(#wkPlayer:not([hidden])) #wkMsg{display:none}
+  .wrap .wk h2{font-size:15px}
+  .wrap .cur .big b{font-size:clamp(30px,3.6vw,44px)}
+}
+</style>
 </head>
 <body>
 <style>
@@ -34,6 +52,7 @@ button:active{transform:scale(.97)}button:focus-visible,input:focus-visible{outl
 </style>
 <div class="cdn" id="cdn" hidden role="status" aria-live="assertive"><b id="cdnN">5</b><span id="cdnT"></span></div>
 <div class="wrap">
+<div class="colL">
 
 <style>
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
@@ -96,26 +115,6 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 </div>
 
 <style>
-.charts{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
-.chh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.chh h2{font-size:17px;margin:0}
-.ch{position:relative;height:130px;margin-top:6px;border-top:1px solid var(--line)}
-.ch>svg{position:absolute;inset:0;width:100%;height:100%}
-.chh select{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 8px}
-#dfaNow{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
-</style>
-<div class="charts">
-  <div class="chh"><h2>แผนซ้อม</h2><span id="pfInfo" style="font-size:14px;color:var(--dim)">ยังไม่ได้ดึงแผน</span></div>
-  <div class="ch" id="chPlan" style="height:120px"><svg></svg></div>
-  <div class="chh" style="margin-top:10px"><h2>กราฟเซสชัน</h2><span id="dfaNow">α1 – · artifact –</span></div>
-  <div class="ch" id="chHr"><svg></svg></div>
-  <div class="ch" id="chA1"><svg></svg></div>
-  <div class="chh" style="margin-top:8px"><select id="selM" aria-label="metric จาก Stryd">
-    <option value="pw">Power (W)</option><option value="pct">%CP</option><option value="ss">ความเร็ว Stryd (km/h)</option><option value="sp">ความเร็วลู่ (km/h)</option>
-  </select><button id="bClr" style="min-height:40px">ล้างกราฟ</button></div>
-  <div class="ch" id="chM"><svg></svg></div>
-</div>
-<style>
 .ctl{margin-top:12px;display:grid;gap:8px}
 .r{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .r button{font-size:18px;font-weight:600}
@@ -146,6 +145,53 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .chk input{width:22px;height:22px}
 #log{font-size:12px;color:var(--dim);white-space:pre-wrap;max-height:140px;overflow:auto;margin:8px 0 0}
 </style>
+<style>
+.cal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.cal h2{font-size:17px;margin:0 0 4px}.cal p{margin:4px 0;color:var(--dim);font-size:14px}
+.cal .cr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-top:8px}
+.bar{height:8px;border-radius:4px;background:#1d2a33;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .5s}
+</style>
+<div class="cal">
+  <h2>Calibrate ความเร็ว</h2>
+  <p id="calNow">ยังไม่ได้ calibrate</p>
+  <div class="cr"><button id="bCal">Calibrate</button><button id="bCalReset">รีเซ็ต</button></div>
+  <p>วิ่งความเร็วคงที่ (ชัน 0%) แล้วกด Calibrate · แอปเทียบความเร็วลู่กับ Stryd 30 วิ แล้วปุ่มความเร็วจะสั่งเป็นความเร็วจริงตาม Stryd</p>
+  <div class="bar"><i id="calBar"></i></div>
+  <p id="calMsg"></p>
+</div>
+<details class="dset">
+  <summary>ตั้งค่า</summary>
+  <div class="set">
+    <label>CP (W, Stryd)<input type="number" id="sCp" inputmode="numeric"></label>
+    <label>HR cap (bpm)<input type="number" id="sCap" inputmode="numeric"></label>
+    <label style="grid-column:1/-1">intervals.icu API key (เก็บในเครื่องนี้เท่านั้น)<input type="password" id="sKey" autocomplete="off" style="font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%"></label>
+    <label>ความเร็วสูงสุดโหมดอัตโนมัติ (km/h)<input type="number" id="sVmax" inputmode="decimal"></label>
+    <label>Easy ล่าง (%CP)<input type="number" id="sLo" inputmode="numeric"></label>
+    <label>Easy บน (%CP)<input type="number" id="sHi" inputmode="numeric"></label>
+    <label class="chk"><input type="checkbox" id="sAuto">ลดความเร็วอัตโนมัติ 0.2 km/h ทุก 15 วิ เมื่อ HR เกิน cap</label>
+    <label class="chk"><input type="checkbox" id="sTmHr">ใช้ HR จากลู่วิ่ง (ด้ามจับ) เมื่อไม่ได้ต่อสาย HR</label>
+  </div>
+</details>
+<details class="dlog">
+  <summary>Log</summary>
+  <button id="bDrop" style="margin-top:8px;width:100%">ตัดการเชื่อมต่อทุกอุปกรณ์</button>
+  <pre id="log"></pre>
+</details>
+</div>
+<div class="colR">
+<style>
+.charts{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.chh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.chh h2{font-size:17px;margin:0}
+.ch{position:relative;height:130px;margin-top:6px;border-top:1px solid var(--line)}
+.ch>svg{position:absolute;inset:0;width:100%;height:100%}
+.chh select{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 8px}
+#dfaNow{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+</style>
+<div class="charts planbox">
+  <div class="chh"><h2>แผนซ้อม</h2><span id="pfInfo" style="font-size:14px;color:var(--dim)">ยังไม่ได้ดึงแผน</span></div>
+  <div class="ch" id="chPlan" style="height:120px"><svg></svg></div>
+</div>
 <style>
 .wk{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
 .wk h2{font-size:17px;margin:0 0 6px}.wk p{margin:6px 0;color:var(--dim);font-size:14px}
@@ -186,38 +232,16 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
     <ol id="wkSteps"></ol>
   </div>
 </div>
-<style>
-.cal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
-.cal h2{font-size:17px;margin:0 0 4px}.cal p{margin:4px 0;color:var(--dim);font-size:14px}
-.cal .cr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-top:8px}
-.bar{height:8px;border-radius:4px;background:#1d2a33;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .5s}
-</style>
-<div class="cal">
-  <h2>Calibrate ความเร็ว</h2>
-  <p id="calNow">ยังไม่ได้ calibrate</p>
-  <div class="cr"><button id="bCal">Calibrate</button><button id="bCalReset">รีเซ็ต</button></div>
-  <p>วิ่งความเร็วคงที่ (ชัน 0%) แล้วกด Calibrate · แอปเทียบความเร็วลู่กับ Stryd 30 วิ แล้วปุ่มความเร็วจะสั่งเป็นความเร็วจริงตาม Stryd</p>
-  <div class="bar"><i id="calBar"></i></div>
-  <p id="calMsg"></p>
+<div class="charts sess">
+  <div class="chh"><h2>กราฟเซสชัน</h2><span id="dfaNow">α1 – · artifact –</span></div>
+  <div class="ch" id="chHr"><svg></svg></div>
+  <div class="ch" id="chA1"><svg></svg></div>
+  <div class="chh" style="margin-top:8px"><select id="selM" aria-label="metric จาก Stryd">
+    <option value="pw">Power (W)</option><option value="pct">%CP</option><option value="ss">ความเร็ว Stryd (km/h)</option><option value="sp">ความเร็วลู่ (km/h)</option>
+  </select><button id="bClr" style="min-height:40px">ล้างกราฟ</button></div>
+  <div class="ch" id="chM"><svg></svg></div>
 </div>
-<details>
-  <summary>ตั้งค่า</summary>
-  <div class="set">
-    <label>CP (W, Stryd)<input type="number" id="sCp" inputmode="numeric"></label>
-    <label>HR cap (bpm)<input type="number" id="sCap" inputmode="numeric"></label>
-    <label style="grid-column:1/-1">intervals.icu API key (เก็บในเครื่องนี้เท่านั้น)<input type="password" id="sKey" autocomplete="off" style="font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%"></label>
-    <label>ความเร็วสูงสุดโหมดอัตโนมัติ (km/h)<input type="number" id="sVmax" inputmode="decimal"></label>
-    <label>Easy ล่าง (%CP)<input type="number" id="sLo" inputmode="numeric"></label>
-    <label>Easy บน (%CP)<input type="number" id="sHi" inputmode="numeric"></label>
-    <label class="chk"><input type="checkbox" id="sAuto">ลดความเร็วอัตโนมัติ 0.2 km/h ทุก 15 วิ เมื่อ HR เกิน cap</label>
-    <label class="chk"><input type="checkbox" id="sTmHr">ใช้ HR จากลู่วิ่ง (ด้ามจับ) เมื่อไม่ได้ต่อสาย HR</label>
-  </div>
-</details>
-<details>
-  <summary>Log</summary>
-  <button id="bDrop" style="margin-top:8px;width:100%">ตัดการเชื่อมต่อทุกอุปกรณ์</button>
-  <pre id="log"></pre>
-</details>
+</div>
 
 </div>
 <script>
