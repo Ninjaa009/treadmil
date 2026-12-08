@@ -120,21 +120,16 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <style>
 .cal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
 .cal h2{font-size:17px;margin:0 0 4px}.cal p{margin:4px 0;color:var(--dim);font-size:14px}
-.cal .cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
-.cal input[type=text]{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 10px;width:100%}
+.cal .cr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-top:8px}
 .bar{height:8px;border-radius:4px;background:#1d2a33;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .5s}
-#calTbl{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px;font-variant-numeric:tabular-nums}#calTbl td,#calTbl th{padding:4px;text-align:right;border-bottom:1px solid var(--line)}#calTbl th{color:var(--dim);font-weight:400}
-.cal .use{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px}.cal .use input{width:22px;height:22px}
 </style>
 <div class="cal">
-  <h2>Calibrate ความเร็ว (ลู่ → Stryd)</h2>
+  <h2>Calibrate ความเร็ว</h2>
   <p id="calNow">ยังไม่ได้ calibrate</p>
-  <div class="cr"><input type="text" id="calSpd" inputmode="decimal" aria-label="ความเร็วทดสอบ"><button id="bCal">เริ่ม</button></div>
-  <p>ความเร็วทดสอบ (km/h คั่นด้วย ,) · จุดละ ~75 วิ: รอเข้าที่ 20 วิ + เก็บค่า 45 วิ · ต่อลู่และ Stryd ก่อน แล้ววิ่งนิ่ง ๆ ความชัน 0%</p>
+  <div class="cr"><button id="bCal">Calibrate</button><button id="bCalReset">รีเซ็ต</button></div>
+  <p>วิ่งความเร็วคงที่ (ชัน 0%) แล้วกด Calibrate · แอปเทียบความเร็วลู่กับ Stryd 30 วิ แล้วปุ่มความเร็วจะสั่งเป็นความเร็วจริงตาม Stryd</p>
   <div class="bar"><i id="calBar"></i></div>
   <p id="calMsg"></p>
-  <table id="calTbl"></table>
-  <label class="use"><input type="checkbox" id="sUseCal">ใช้ค่า calibrate: ปุ่มความเร็ว = ความเร็วจริงตาม Stryd</label>
 </div>
 <details>
   <summary>ตั้งค่า</summary>
@@ -157,8 +152,9 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{a:1,b:0,date:null,pts:[]},useCal:false,calSpd:'8,10,12'};
+const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null}};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
+if(!S.cal||typeof S.cal.k!=='number')S.cal={k:1,date:null};
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
 
 const FTMS=0x1826,TD=0x2acd,CPC=0x2ad9,SR=0x2ad4,IR=0x2ad5,FST=0x2ada,CPS=0x1818,CPM=0x2a63,RSC=0x1814,RSCM=0x2a53,HRS=0x180d,HRM=0x2a37;
@@ -194,8 +190,8 @@ function onCp(e){
 async function ensureCtl(){if(!tm.ctl)tm.ctl=await cpWrite([0x00],'Request control');return tm.ctl}
 
 let spdT,incT;
-const toTrue=v=>S.cal.a*v+S.cal.b, toTm=v=>(v-S.cal.b)/S.cal.a;
-const calOn=()=>S.useCal&&S.cal.date;
+const toTrue=v=>v*S.cal.k, toTm=v=>v/S.cal.k;
+const calOn=()=>!!S.cal.date;
 /* v = what the user asked for. With calibration on it is the TRUE (Stryd) speed; raw=true sends it to the belt as is */
 function setSpeed(v,raw){
   if(!tm.cp){log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return}
@@ -355,56 +351,34 @@ async function keepAwake(){try{if('wakeLock' in navigator&&!wl){wl=await navigat
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&st.secs)keepAwake()});
 
 
-/* ---------- Speed calibration: Stryd (true) vs belt ---------- */
+/* ---------- Speed calibration: one point, ratio Stryd / belt ---------- */
 let calRun=null;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function calText(){
   const c=S.cal;
-  if(!c.date){$('calNow').textContent='ยังไม่ได้ calibrate';return}
-  const at1=v=>((toTrue(v)/v-1)*100).toFixed(1);
-  $('calNow').textContent=`Stryd = ${c.a.toFixed(4)} × ลู่ ${c.b>=0?'+':'−'} ${Math.abs(c.b).toFixed(2)} · ที่ 10 km/h ต่าง ${at1(10)}% · ${c.date}`;
-  $('calTbl').innerHTML=c.pts.length?'<tr><th>ลู่</th><th>Stryd</th><th>ต่าง</th><th>นิ่ง (CV)</th></tr>'+c.pts.map(p=>`<tr><td>${p.t.toFixed(2)}</td><td>${p.s.toFixed(2)}</td><td>${((p.s/p.t-1)*100).toFixed(1)}%</td><td>${p.cv.toFixed(1)}%</td></tr>`).join(''):'';
-}
-function fit(pts){
-  if(pts.length===1)return{a:pts[0].s/pts[0].t,b:0};
-  const n=pts.length,mx=pts.reduce((s,p)=>s+p.t,0)/n,my=pts.reduce((s,p)=>s+p.s,0)/n;
-  let sxx=0,sxy=0;pts.forEach(p=>{sxx+=(p.t-mx)**2;sxy+=(p.t-mx)*(p.s-my)});
-  if(sxx<0.25){const k=pts.reduce((s,p)=>s+p.s/p.t,0)/n;return{a:k,b:0}}
-  const a=sxy/sxx;return{a,b:my-a*mx};
+  $('calNow').textContent=c.date?`Stryd = ลู่ × ${c.k.toFixed(3)} (ต่าง ${c.k>=1?'+':''}${((c.k-1)*100).toFixed(1)}%) · ${c.date}`:'ยังไม่ได้ calibrate';
 }
 async function calibrate(){
-  if(calRun){calRun.stop=true;$('calMsg').textContent='กำลังยกเลิก…';return}
-  const speeds=$('calSpd').value.split(/[ ,]+/).map(parseFloat).filter(v=>v>0);
+  if(calRun){calRun.stop=true;return}
   if(!tm.cp)return $('calMsg').textContent='ต่อลู่วิ่งก่อน';
-  if(!st.ss.length)return $('calMsg').textContent='ยังไม่มีความเร็วจาก Stryd — ต่อ Stryd แล้ววิ่ง/เดินสักครู่';
-  if(!speeds.length)return $('calMsg').textContent='ใส่ความเร็วทดสอบ เช่น 8,10,12';
-  S.calSpd=$('calSpd').value;save();
+  if(!((st.speed||0)>0.5))return $('calMsg').textContent='ให้ลู่เดินด้วยความเร็วคงที่ก่อน';
+  if(!st.ss.length)return $('calMsg').textContent='ยังไม่มีความเร็วจาก Stryd — ต่อ Stryd แล้ววิ่งสักครู่';
   calRun={stop:false};$('bCal').textContent='ยกเลิก';
-  const pts=[],SETTLE=20,SAMPLE=45,total=speeds.length*(SETTLE+SAMPLE);let done=0;
-  const tick=()=>{done++;$('calBar').style.width=Math.min(100,done/total*100)+'%'};
+  const N=30,t0=st.tgt,tA=[],sA=[];
   try{
-    for(const v of speeds){
-      await setSpeed(v,true);
-      for(let i=0;i<SETTLE&&!calRun.stop;i++){$('calMsg').textContent=`${v} km/h: รอให้นิ่ง ${SETTLE-i} วิ`;await sleep(1000);tick()}
-      const tA=[],sA=[];
-      for(let i=0;i<SAMPLE&&!calRun.stop;i++){
-        const s=avg3(st.ss);if(st.speed>0.5&&s!=null){tA.push(st.speed);sA.push(s)}
-        $('calMsg').textContent=`${v} km/h: เก็บค่า ${SAMPLE-i} วิ`;await sleep(1000);tick();
-      }
-      if(calRun.stop)break;
-      if(sA.length<SAMPLE*0.6){$('calMsg').textContent=`${v} km/h: ข้อมูล Stryd ไม่พอ ข้ามจุดนี้`;await sleep(1500);continue}
-      const m=a=>a.reduce((x,y)=>x+y,0)/a.length,ms=m(sA),sd=Math.sqrt(m(sA.map(x=>(x-ms)**2)));
-      pts.push({t:m(tA),s:ms,cv:sd/ms*100});
+    for(let i=0;i<N;i++){
+      if(calRun.stop){$('calMsg').textContent='ยกเลิกแล้ว — ค่าเดิมไม่เปลี่ยน';return}
+      if(st.tgt!==t0){$('calMsg').textContent='ความเร็วเปลี่ยนระหว่างวัด — ยกเลิก ลองใหม่';return}
+      const s=avg3(st.ss);if(st.speed>0.5&&s!=null){tA.push(st.speed);sA.push(s)}
+      $('calMsg').textContent=`กำลังวัด… ${N-i} วิ`;$('calBar').style.width=(i+1)/N*100+'%';
+      await sleep(1000);
     }
-    if(calRun.stop){$('calMsg').textContent='ยกเลิกแล้ว — ค่าเดิมไม่เปลี่ยน';return}
-    if(!pts.length){$('calMsg').textContent='ไม่ได้ข้อมูลเลย — ค่าเดิมไม่เปลี่ยน';return}
-    const f=fit(pts),d=new Date();
-    S.cal={a:f.a,b:f.b,pts,date:`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`};S.useCal=true;save();
-    $('sUseCal').checked=true;calText();
-    const shaky=pts.some(p=>p.cv>4);
-    $('calMsg').textContent=shaky?'บันทึกแล้ว แต่บางจุดไม่นิ่ง (CV > 4%) — ถ้าตัวเลขแปลกให้ทำใหม่':'บันทึกแล้ว และเปิดใช้งาน';
-    log(`Calibrate: Stryd = ${f.a.toFixed(4)}×ลู่ + ${f.b.toFixed(2)} จาก ${pts.length} จุด`);
-  }finally{calRun=null;$('bCal').textContent='เริ่ม';render()}
+    if(sA.length<N*0.6){$('calMsg').textContent='ข้อมูล Stryd ไม่พอ — ค่าเดิมไม่เปลี่ยน';return}
+    const m=a=>a.reduce((x,y)=>x+y,0)/a.length,mt=m(tA),ms=m(sA),cv=Math.sqrt(m(sA.map(x=>(x-ms)**2)))/ms*100;
+    const d=new Date();S.cal={k:ms/mt,date:`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`};save();calText();
+    $('calMsg').textContent=`ลู่ ${mt.toFixed(2)} · Stryd ${ms.toFixed(2)} km/h`+(cv>4?` · ไม่ค่อยนิ่ง (CV ${cv.toFixed(1)}%) ลองวัดซ้ำ`:' · บันทึกแล้ว');
+    log(`Calibrate: k = ${S.cal.k.toFixed(3)}`);
+  }finally{calRun=null;$('bCal').textContent='Calibrate';render()}
 }
 /* ---------- Wiring ---------- */
 /* tap a connected chip = disconnect; leaving the page releases every device so the treadmill advertises again */
@@ -424,8 +398,8 @@ $('bPause').onclick=async()=>{if(tm.cp&&await ensureCtl())cpWrite([0x08,0x02],'P
 $('bStop').onclick=async()=>{if(!tm.cp)return;st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
-$('calSpd').value=S.calSpd;$('bCal').onclick=calibrate;
-$('sUseCal').checked=S.useCal;$('sUseCal').onchange=e=>{if(e.target.checked&&!S.cal.date){e.target.checked=false;$('calMsg').textContent='ยังไม่มีค่า calibrate';return}S.useCal=e.target.checked;save();render()};
+$('bCal').onclick=calibrate;
+$('bCalReset').onclick=()=>{S.cal={k:1,date:null};save();calText();$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ';$('calBar').style.width='0';render()};
 calText();
 $('sTmHr').checked=S.tmhr;$('sTmHr').onchange=e=>{S.tmhr=e.target.checked;save();render()};
 if(!navigator.bluetooth)noBT();
