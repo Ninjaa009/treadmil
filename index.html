@@ -57,7 +57,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #mPow.ok b{color:var(--ok)}#mPow.hi b{color:var(--warn)}#mHr.bad b{color:var(--bad)}
 </style>
 <div class="grid">
-  <div class="m" id="mSpd"><small>ความเร็วลู่ km/h</small><b id="vSpd">–</b><em>เป้า <span id="vTgt">–</span> · <span id="vPace">–</span></em></div>
+  <div class="m" id="mSpd"><small>ความเร็วลู่ km/h</small><b id="vSpd">–</b><em>เป้า <span id="vTgt">–</span> · <span id="vPace">–</span></em><em id="vTrue" style="display:block"></em></div>
   <div class="m" id="mSsp"><small>ความเร็ว Stryd km/h (3s)</small><b id="vSsp">–</b><em><span id="vSpace">–</span> · <span id="vDiff">–</span></em></div>
   <div class="m" id="mPow"><small>Stryd power (3s)</small><b id="vPow">–</b><em><span id="vPct">–</span> · <span id="vZone">–</span></em></div>
   <div class="m" id="mHr"><small>HR bpm <span id="vHrSrc"></span></small><b id="vHr">–</b><em>cap <span id="vCap">–</span></em></div>
@@ -117,6 +117,25 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .chk input{width:22px;height:22px}
 #log{font-size:12px;color:var(--dim);white-space:pre-wrap;max-height:140px;overflow:auto;margin:8px 0 0}
 </style>
+<style>
+.cal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.cal h2{font-size:17px;margin:0 0 4px}.cal p{margin:4px 0;color:var(--dim);font-size:14px}
+.cal .cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+.cal input[type=text]{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 10px;width:100%}
+.bar{height:8px;border-radius:4px;background:#1d2a33;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .5s}
+#calTbl{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px;font-variant-numeric:tabular-nums}#calTbl td,#calTbl th{padding:4px;text-align:right;border-bottom:1px solid var(--line)}#calTbl th{color:var(--dim);font-weight:400}
+.cal .use{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px}.cal .use input{width:22px;height:22px}
+</style>
+<div class="cal">
+  <h2>Calibrate ความเร็ว (ลู่ → Stryd)</h2>
+  <p id="calNow">ยังไม่ได้ calibrate</p>
+  <div class="cr"><input type="text" id="calSpd" inputmode="decimal" aria-label="ความเร็วทดสอบ"><button id="bCal">เริ่ม</button></div>
+  <p>ความเร็วทดสอบ (km/h คั่นด้วย ,) · จุดละ ~75 วิ: รอเข้าที่ 20 วิ + เก็บค่า 45 วิ · ต่อลู่และ Stryd ก่อน แล้ววิ่งนิ่ง ๆ ความชัน 0%</p>
+  <div class="bar"><i id="calBar"></i></div>
+  <p id="calMsg"></p>
+  <table id="calTbl"></table>
+  <label class="use"><input type="checkbox" id="sUseCal">ใช้ค่า calibrate: ปุ่มความเร็ว = ความเร็วจริงตาม Stryd</label>
+</div>
 <details>
   <summary>ตั้งค่า</summary>
   <div class="set">
@@ -138,7 +157,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true};
+const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{a:1,b:0,date:null,pts:[]},useCal:false,calSpd:'8,10,12'};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
 
@@ -175,11 +194,17 @@ function onCp(e){
 async function ensureCtl(){if(!tm.ctl)tm.ctl=await cpWrite([0x00],'Request control');return tm.ctl}
 
 let spdT,incT;
-function setSpeed(v){
+const toTrue=v=>S.cal.a*v+S.cal.b, toTm=v=>(v-S.cal.b)/S.cal.a;
+const calOn=()=>S.useCal&&S.cal.date;
+/* v = what the user asked for. With calibration on it is the TRUE (Stryd) speed; raw=true sends it to the belt as is */
+function setSpeed(v,raw){
   if(!tm.cp){log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return}
-  v=Math.min(tm.spd.max,Math.max(tm.spd.min,v));v=Math.round(v*10)/10;
+  st.tgtTrue=null;
+  if(calOn()&&!raw){st.tgtTrue=Math.round(v*10)/10;v=toTm(st.tgtTrue)}
+  const inc=tm.spd.inc>0?tm.spd.inc:0.1;
+  v=Math.min(tm.spd.max,Math.max(tm.spd.min,v));v=Math.round(Math.round(v/inc)*inc*100)/100;
   st.tgt=v;render();clearTimeout(spdT);
-  spdT=setTimeout(async()=>{if(await ensureCtl()){const x=Math.round(v*100);cpWrite([0x02,x&255,(x>>8)&255],'Set speed')}},250);
+  spdT=setTimeout(async()=>{if(await ensureCtl()){const x=Math.round(v*100);return cpWrite([0x02,x&255,(x>>8)&255],'Set speed')}},250);
 }
 function setInc(v){
   if(!tm.cp){log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return}
@@ -206,7 +231,7 @@ function onTD(e){
 }
 function onStatus(e){
   const v=e.target.value,c=v.getUint8(0);
-  if(c===0x05&&v.byteLength>=3){st.tgt=v.getUint16(1,true)/100;render()}
+  if(c===0x05&&v.byteLength>=3){const t=v.getUint16(1,true)/100;if(Math.abs(t-(st.tgt??-1))>0.05)st.tgtTrue=null;st.tgt=t;render()}
   else if(c===0x06&&v.byteLength>=3){st.incT=v.getInt16(1,true)/10;render()}
   else if(c===0x03)log('หยุดด้วยกุญแจนิรภัย');
   else if(c===0x02)log(v.getUint8(1)===2?'ลู่วิ่ง Pause':'ลู่วิ่ง Stop');
@@ -282,8 +307,10 @@ function zoneName(p){if(p<S.lo)return'ต่ำกว่า Easy';if(p<=S.hi)ret
 function render(){
   const sp=st.speed;
   $('vSpd').textContent=sp==null?'–':sp.toFixed(1);
-  $('vTgt').textContent=st.tgt==null?'–':st.tgt.toFixed(1);
-  $('vPace').textContent=pace(sp);
+  $('vTgt').textContent=st.tgt==null?'–':(st.tgtTrue!=null?`${st.tgtTrue.toFixed(1)} จริง (ลู่ ${st.tgt.toFixed(1)})`:st.tgt.toFixed(2).replace(/0$/,''));
+  const trueSp=calOn()&&sp!=null?toTrue(sp):null;
+  $('vPace').textContent=pace(trueSp??sp);
+  $('vTrue').textContent=trueSp!=null&&sp>0.5?`≈ ${trueSp.toFixed(1)} km/h จริง (calibrated)`:'';
   const ssp=avg3(st.ss);
   $('vSsp').textContent=ssp==null?'–':ssp.toFixed(1);
   $('vSpace').textContent=pace(ssp);
@@ -318,7 +345,7 @@ setInterval(()=>{
   if(sp>0.5){st.secs++;st.locDist+=sp/3.6}
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
-  if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
+  if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
   render();
 },1000);
 
@@ -327,6 +354,58 @@ let wl=null;
 async function keepAwake(){try{if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&st.secs)keepAwake()});
 
+
+/* ---------- Speed calibration: Stryd (true) vs belt ---------- */
+let calRun=null;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function calText(){
+  const c=S.cal;
+  if(!c.date){$('calNow').textContent='ยังไม่ได้ calibrate';return}
+  const at1=v=>((toTrue(v)/v-1)*100).toFixed(1);
+  $('calNow').textContent=`Stryd = ${c.a.toFixed(4)} × ลู่ ${c.b>=0?'+':'−'} ${Math.abs(c.b).toFixed(2)} · ที่ 10 km/h ต่าง ${at1(10)}% · ${c.date}`;
+  $('calTbl').innerHTML=c.pts.length?'<tr><th>ลู่</th><th>Stryd</th><th>ต่าง</th><th>นิ่ง (CV)</th></tr>'+c.pts.map(p=>`<tr><td>${p.t.toFixed(2)}</td><td>${p.s.toFixed(2)}</td><td>${((p.s/p.t-1)*100).toFixed(1)}%</td><td>${p.cv.toFixed(1)}%</td></tr>`).join(''):'';
+}
+function fit(pts){
+  if(pts.length===1)return{a:pts[0].s/pts[0].t,b:0};
+  const n=pts.length,mx=pts.reduce((s,p)=>s+p.t,0)/n,my=pts.reduce((s,p)=>s+p.s,0)/n;
+  let sxx=0,sxy=0;pts.forEach(p=>{sxx+=(p.t-mx)**2;sxy+=(p.t-mx)*(p.s-my)});
+  if(sxx<0.25){const k=pts.reduce((s,p)=>s+p.s/p.t,0)/n;return{a:k,b:0}}
+  const a=sxy/sxx;return{a,b:my-a*mx};
+}
+async function calibrate(){
+  if(calRun){calRun.stop=true;$('calMsg').textContent='กำลังยกเลิก…';return}
+  const speeds=$('calSpd').value.split(/[ ,]+/).map(parseFloat).filter(v=>v>0);
+  if(!tm.cp)return $('calMsg').textContent='ต่อลู่วิ่งก่อน';
+  if(!st.ss.length)return $('calMsg').textContent='ยังไม่มีความเร็วจาก Stryd — ต่อ Stryd แล้ววิ่ง/เดินสักครู่';
+  if(!speeds.length)return $('calMsg').textContent='ใส่ความเร็วทดสอบ เช่น 8,10,12';
+  S.calSpd=$('calSpd').value;save();
+  calRun={stop:false};$('bCal').textContent='ยกเลิก';
+  const pts=[],SETTLE=20,SAMPLE=45,total=speeds.length*(SETTLE+SAMPLE);let done=0;
+  const tick=()=>{done++;$('calBar').style.width=Math.min(100,done/total*100)+'%'};
+  try{
+    for(const v of speeds){
+      await setSpeed(v,true);
+      for(let i=0;i<SETTLE&&!calRun.stop;i++){$('calMsg').textContent=`${v} km/h: รอให้นิ่ง ${SETTLE-i} วิ`;await sleep(1000);tick()}
+      const tA=[],sA=[];
+      for(let i=0;i<SAMPLE&&!calRun.stop;i++){
+        const s=avg3(st.ss);if(st.speed>0.5&&s!=null){tA.push(st.speed);sA.push(s)}
+        $('calMsg').textContent=`${v} km/h: เก็บค่า ${SAMPLE-i} วิ`;await sleep(1000);tick();
+      }
+      if(calRun.stop)break;
+      if(sA.length<SAMPLE*0.6){$('calMsg').textContent=`${v} km/h: ข้อมูล Stryd ไม่พอ ข้ามจุดนี้`;await sleep(1500);continue}
+      const m=a=>a.reduce((x,y)=>x+y,0)/a.length,ms=m(sA),sd=Math.sqrt(m(sA.map(x=>(x-ms)**2)));
+      pts.push({t:m(tA),s:ms,cv:sd/ms*100});
+    }
+    if(calRun.stop){$('calMsg').textContent='ยกเลิกแล้ว — ค่าเดิมไม่เปลี่ยน';return}
+    if(!pts.length){$('calMsg').textContent='ไม่ได้ข้อมูลเลย — ค่าเดิมไม่เปลี่ยน';return}
+    const f=fit(pts),d=new Date();
+    S.cal={a:f.a,b:f.b,pts,date:`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`};S.useCal=true;save();
+    $('sUseCal').checked=true;calText();
+    const shaky=pts.some(p=>p.cv>4);
+    $('calMsg').textContent=shaky?'บันทึกแล้ว แต่บางจุดไม่นิ่ง (CV > 4%) — ถ้าตัวเลขแปลกให้ทำใหม่':'บันทึกแล้ว และเปิดใช้งาน';
+    log(`Calibrate: Stryd = ${f.a.toFixed(4)}×ลู่ + ${f.b.toFixed(2)} จาก ${pts.length} จุด`);
+  }finally{calRun=null;$('bCal').textContent='เริ่ม';render()}
+}
 /* ---------- Wiring ---------- */
 /* tap a connected chip = disconnect; leaving the page releases every device so the treadmill advertises again */
 const drop=id=>{const d=devs[id];devs[id]=null;try{if(d&&d.gatt.connected)d.gatt.disconnect()}catch(e){}};
@@ -335,7 +414,8 @@ $('cTm').onclick=toggle('cTm',connectTm);$('cSt').onclick=toggle('cSt',connectSt
 $('bDrop').onclick=()=>{['cTm','cSt','cHr'].forEach(drop);log('ตัดการเชื่อมต่อทั้งหมด')};
 window.addEventListener('pagehide',()=>['cTm','cSt','cHr'].forEach(drop));
 window.addEventListener('beforeunload',()=>['cTm','cSt','cHr'].forEach(drop));
-document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setSpeed((st.tgt??st.speed??tm.spd.min)+parseFloat(b.dataset.s)));
+const baseSpeed=()=>calOn()?(st.tgtTrue??toTrue(st.tgt??st.speed??tm.spd.min)):(st.tgt??st.speed??tm.spd.min);
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setSpeed(baseSpeed()+parseFloat(b.dataset.s)));
 document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>setInc(b.dataset.abs?parseFloat(b.dataset.i):st.incT+parseFloat(b.dataset.i)));
 $('spdPre').innerHTML=[6,7,8,9,10,11,12].map(v=>`<button data-p="${v}">${v.toFixed(1)}</button>`).join('');
 $('spdPre').querySelectorAll('button').forEach(b=>b.onclick=()=>setSpeed(parseFloat(b.dataset.p)));
@@ -344,6 +424,9 @@ $('bPause').onclick=async()=>{if(tm.cp&&await ensureCtl())cpWrite([0x08,0x02],'P
 $('bStop').onclick=async()=>{if(!tm.cp)return;st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
+$('calSpd').value=S.calSpd;$('bCal').onclick=calibrate;
+$('sUseCal').checked=S.useCal;$('sUseCal').onchange=e=>{if(e.target.checked&&!S.cal.date){e.target.checked=false;$('calMsg').textContent='ยังไม่มีค่า calibrate';return}S.useCal=e.target.checked;save();render()};
+calText();
 $('sTmHr').checked=S.tmhr;$('sTmHr').onchange=e=>{S.tmhr=e.target.checked;save();render()};
 if(!navigator.bluetooth)noBT();
 render();
