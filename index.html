@@ -60,7 +60,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
   <div class="m" id="mSpd"><small>ความเร็วลู่ km/h</small><b id="vSpd">–</b><em>เป้า <span id="vTgt">–</span> · <span id="vPace">–</span></em></div>
   <div class="m" id="mSsp"><small>ความเร็ว Stryd km/h (3s)</small><b id="vSsp">–</b><em><span id="vSpace">–</span> · <span id="vDiff">–</span></em></div>
   <div class="m" id="mPow"><small>Stryd power (3s)</small><b id="vPow">–</b><em><span id="vPct">–</span> · <span id="vZone">–</span></em></div>
-  <div class="m" id="mHr"><small>HR bpm</small><b id="vHr">–</b><em>cap <span id="vCap">–</span></em></div>
+  <div class="m" id="mHr"><small>HR bpm <span id="vHrSrc"></span></small><b id="vHr">–</b><em>cap <span id="vCap">–</span></em></div>
 </div>
 <div class="row3">
   <div class="m"><small>ความชัน %</small><b id="vInc">–</b><em>เป้า <span id="vIncT">0.0</span></em></div>
@@ -125,6 +125,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
     <label>Easy ล่าง (%CP)<input type="number" id="sLo" inputmode="numeric"></label>
     <label>Easy บน (%CP)<input type="number" id="sHi" inputmode="numeric"></label>
     <label class="chk"><input type="checkbox" id="sAuto">ลดความเร็วอัตโนมัติ 0.2 km/h ทุก 15 วิ เมื่อ HR เกิน cap</label>
+    <label class="chk"><input type="checkbox" id="sTmHr">ใช้ HR จากลู่วิ่ง (ด้ามจับ) เมื่อไม่ได้ต่อสาย HR</label>
   </div>
 </details>
 <details>
@@ -136,7 +137,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false};
+const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
 
@@ -295,11 +296,12 @@ function render(){
   $('vZone').textContent=pct==null?'–':zoneName(pct);
   $('mPow').className='m'+(pct==null?'':pct>S.hi?' hi':pct>=S.lo?' ok':'');
   $('vAvg').textContent=st.n?Math.round(st.sum/st.n):'–';
-  const hr=st.hr??st.tmHr;
+  const hr=st.hr??(S.tmhr?st.tmHr:null);
   $('vHr').textContent=hr==null?'–':hr;$('vCap').textContent=S.cap;
+  $('vHrSrc').textContent=st.hr!=null?'· สาย HR':hr!=null?'· จากลู่วิ่ง':'';
   $('mHr').className='m'+(hr!=null&&hr>S.cap?' bad':'');
   $('vTime').textContent=fmtT(st.secs);
-  $('vDist').textContent=((st.dist??st.locDist)/1000).toFixed(2);
+  $('vDist').textContent=((st.dist>0?st.dist:st.locDist)/1000).toFixed(2);
   const W=130;$('band').style.left=S.lo/W*100+'%';$('band').style.width=(S.hi-S.lo)/W*100+'%';$('cpl').style.left=100/W*100+'%';
   $('mk').style.left=(pct==null?0:Math.min(pct,W)/W*100)+'%';
   const a=$('alert');
@@ -313,7 +315,7 @@ setInterval(()=>{
   const sp=st.speed||0;
   if(sp>0.5){st.secs++;st.locDist+=sp/3.6}
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
-  const hr=st.hr??st.tmHr;
+  const hr=st.hr??(S.tmhr?st.tmHr:null);
   if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
   render();
 },1000);
@@ -334,6 +336,7 @@ $('bPause').onclick=async()=>{if(tm.cp&&await ensureCtl())cpWrite([0x08,0x02],'P
 $('bStop').onclick=async()=>{if(!tm.cp)return;st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
+$('sTmHr').checked=S.tmhr;$('sTmHr').onchange=e=>{S.tmhr=e.target.checked;save();render()};
 if(!navigator.bluetooth)noBT();
 render();
 }
