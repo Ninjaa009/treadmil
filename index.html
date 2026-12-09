@@ -83,7 +83,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
 </style>
 <div class="top">
-  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09h</small></h1>
+  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09i</small></h1>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
@@ -233,6 +233,9 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
   <p>วิ่งความเร็วคงที่ (ชัน 0%) แล้วกด Calibrate · แอปเทียบความเร็วลู่กับ Stryd 30 วิ แล้วปุ่มความเร็วจะสั่งเป็นความเร็วจริงตาม Stryd</p>
   <div class="bar"><i id="calBar"></i></div>
   <p id="calMsg"></p>
+  <div class="cr" style="margin-top:10px"><button id="bAcc">ทดสอบอัตราเร่งลู่ (~30 วิ)</button><button id="bAccReset">รีเซ็ต</button></div>
+  <p id="accNow"></p>
+  <p>วิ่งที่ความเร็วสบาย (≥ 6 km/h) แล้วกด · แอปเร่งลู่ขึ้น +2 km/h แล้วลดกลับ วัดว่าลู่ใช้เวลาเท่าไหร่ · ใช้คำนวณว่าต้องเร่งก่อนเริ่ม interval กี่วินาที</p>
 </div>
 <details class="dset">
   <summary>ตั้งค่า</summary>
@@ -292,7 +295,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},wkMode:'manual',vmax:16,metric:'pw'};
+const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},acc:null,wkMode:'manual',vmax:16,metric:'pw'};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
 if(!S.cal||typeof S.cal.k!=='number')S.cal={k:1,date:null};
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
@@ -752,7 +755,7 @@ function applyAuto(){
   wk.base=speedFor((t.lo+t.hi)/2);setSpeed(wk.base,true);log(`Auto: ${s.text} → ${wk.base.toFixed(1)} km/h${rt.c?'':' (ค่าประมาณ)'}`)
 }
 function autoTrim(){
-  if(S.wkMode!=='auto'||wk.base==null)return;
+  if(S.wkMode!=='auto'||wk.base==null||wk.pre===wk.i+1)return;
   wk.stepT=(wk.stepT||0)+1;
   const s=wk.steps[wk.i],sp=st.tgt??st.speed;if(!s||sp==null)return;
   const hr=st.hr??(S.tmhr?st.tmHr:null),now=Date.now();
@@ -796,15 +799,50 @@ function drawPlan(){
   $('pfInfo').textContent=s?`Interval ${wk.i+1}/${wk.steps.length} · ${s.text}`:'จบแผนแล้ว ✓';
 }
 let cdLast=null;
+
+/* ---------- Belt acceleration test + lead time before hard intervals ---------- */
+const ACC0=0.5; // km/h per s, typical home treadmill, until measured
+const accUp=()=>S.acc&&S.acc.up||ACC0;
+function accText(){$('accNow').textContent=S.acc?`อัตราเร่งลู่: ขึ้น ${S.acc.up.toFixed(2)} · ลง ${S.acc.down.toFixed(2)} km/h ต่อวิ · ${S.acc.date}`:`ยังไม่ได้ทดสอบ — ใช้ค่าประมาณ ${ACC0} km/h ต่อวิ`}
+let accRun=false;
+async function accTest(){
+  if(accRun)return;
+  const v0=st.tgt??st.speed;
+  if(!tm.cp)return toast('ต่อลู่วิ่งก่อน');
+  if(!(st.speed>=6))return toast('ให้ลู่เดินที่ ≥ 6 km/h ก่อน');
+  const v1=Math.min(v0+2,S.vmax,tm.spd.max);if(v1-v0<1)return toast('ความเร็วตอนนี้ใกล้เพดานแล้ว');
+  accRun=true;$('bAcc').disabled=true;
+  const meas=async(target,label)=>{const t0=Date.now(),from=st.speed;await sendSpeed(target);st.tgt=target;
+    while(Date.now()-t0<25000){$('accNow').textContent=`${label}: ${st.speed.toFixed(1)} → ${target.toFixed(1)} km/h`;if(Math.abs(st.speed-target)<=0.15)return Math.abs(target-from)/((Date.now()-t0)/1000);await sleep(200)}
+    return null};
+  try{
+    toast(`ทดสอบ: เร่งเป็น ${v1.toFixed(1)} km/h`);
+    const up=await meas(v1,'เร่งขึ้น');await sleep(3000);
+    toast(`ทดสอบ: ลดกลับ ${v0.toFixed(1)} km/h`);
+    const down=await meas(v0,'ลดลง');
+    if(!up||!down){$('accNow').textContent='ลู่ไม่ถึงความเร็วเป้าใน 25 วิ — ลองใหม่';return}
+    const d=new Date();S.acc={up,down,date:`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`};save();accText();
+    toast('✓ บันทึกอัตราเร่งลู่แล้ว');log(`อัตราเร่งลู่: ขึ้น ${up.toFixed(2)} ลง ${down.toFixed(2)} km/h/s`);
+  }finally{accRun=false;$('bAcc').disabled=false}
+}
+/* speed the next step needs, if it is faster than now */
+function nextSpeedUp(){
+  const nx=wk.steps[wk.i+1];if(!nx)return null;
+  const t=stepTgt(nx,0);if(!t||t.lo==null)return null;
+  const v=speedFor((t.lo+t.hi)/2),now=st.tgt??st.speed;
+  return now!=null&&v>now+0.3?{v,lead:Math.min(20,(v-now)/accUp())}:null;
+}
 function countdown(){
   const s=wk.steps[wk.i],box=$('cdn');
   if(!wk.on||!s){box.hidden=true;cdLast=null;return}
   const sp=st.speed||0,rem=s.dur?wk.left:s.dist&&sp>0.5?wk.left/((calOn()?toTrue(sp):sp)/3.6):null;
-  if(rem==null||rem>5.5||rem<=0){if(!box.classList.contains('go'))box.hidden=true;return}
+  const up=nextSpeedUp(),win=Math.max(5.5,up?up.lead+0.5:0);
+  if(rem==null||rem>win||rem<=0){if(!box.classList.contains('go'))box.hidden=true;return}
   const n=Math.ceil(rem),nx=wk.steps[wk.i+1];
   if(cdLast!==n){cdLast=n;beep(660,.08)}
   box.className='cdn';box.hidden=false;$('cdnN').textContent=n;
-  $('cdnT').innerHTML=nx?`ถัดไป: ${esc(nx.text)}<small>${esc(stepLen(nx))} · ${esc(stepTgt(nx,0)?.txt||'ไม่มีเป้า')}</small>`:'จบแผน<small>เตรียมคูลดาวน์ / หยุด</small>';
+  const lead=up&&S.wkMode!=='auto'&&rem<=up.lead+0.5?`<small style="color:var(--warn)">เร่งตอนนี้ → ~${up.v.toFixed(1)} km/h</small>`:'';
+  $('cdnT').innerHTML=nx?`ถัดไป: ${esc(nx.text)}<small>${esc(stepLen(nx))} · ${esc(stepTgt(nx,0)?.txt||'ไม่มีเป้า')}</small>${lead}`:'จบแผน<small>เตรียมคูลดาวน์ / หยุด</small>';
 }
 function flashStart(){
   const s=wk.steps[wk.i],box=$('cdn');cdLast=null;
@@ -819,6 +857,8 @@ function wkTick(){
   const s=wk.steps[wk.i];
   if(s.dur)wk.left-=1;else if(s.dist)wk.left-=(calOn()?toTrue(sp):sp)/3.6;else{renderWk();return}
   autoTrim();
+  if(S.wkMode==='auto'&&wk.pre!==wk.i+1){const up=nextSpeedUp(),rem=s.dur?wk.left:null;
+    if(up&&rem!=null&&rem<=up.lead){wk.pre=wk.i+1;setSpeed(up.v,true);log(`Auto: เร่งล่วงหน้า ${Math.ceil(rem)} วิ → ${up.v.toFixed(1)} km/h`)}}
   if(wk.left<=0){beep(880,.3);goStep(wk.i+1);if(wk.on)flashStart()}else{renderWk();countdown()}
 }
 
@@ -939,6 +979,7 @@ pcalText();
 $('bWkNx').onclick=()=>{goStep(wk.i+1);toast('ถัดไป ▶');if(wk.on)flashStart()};$('bWkPrev').onclick=()=>{goStep(wk.i-1);toast('◀ ก่อนหน้า');if(wk.on)flashStart()};
 new ResizeObserver(()=>drawPlan()).observe($('chPlan'));
 $('bCal').onclick=calibrate;
+$('bAcc').onclick=accTest;$('bAccReset').onclick=()=>{S.acc=null;save();accText();toast('รีเซ็ตอัตราเร่งแล้ว')};accText();
 $('bCalReset').onclick=()=>{S.cal={k:1,date:null};save();calText();$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ';$('calBar').style.width='0';render()};
 calText();
 $('selM').value=S.metric;$('selM').onchange=e=>{S.metric=e.target.value;save();drawCharts()};
