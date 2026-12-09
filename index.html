@@ -375,7 +375,7 @@ async function connectStryd(all){
   log(all===true?'ค้นหาทุกอุปกรณ์…':'ค้นหา Stryd…');
   if(!navigator.bluetooth)return noBT();
   try{
-    const dev=await navigator.bluetooth.pickStryd(all);
+    const dev=await pickStryd(all);
     devs.cSt=dev;dev.addEventListener('gattserverdisconnected',()=>{chip('cSt',false,'Stryd');log('Stryd ตัดการเชื่อมต่อ')});
     const gs=await dev.gatt.connect();
     let c;try{c=await(await gs.getPrimaryService(CPS)).getCharacteristic(CPM)}catch(x){log('อุปกรณ์นี้ไม่มี power service — ไม่ใช่ Stryd หรือ pod ยังไม่พร้อม');dev.gatt.disconnect();return}
