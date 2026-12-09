@@ -64,7 +64,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
 </style>
 <div class="top">
-  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09e</small></h1>
+  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09f</small></h1>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
@@ -188,6 +188,8 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .ch>svg{position:absolute;inset:0;width:100%;height:100%}
 .chh select{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 8px}
 #dfaNow{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+.up{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px}.up input{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+#bUp{background:#0f2233;border-color:var(--blue);color:#bfe3ff;font-weight:600}
 </style>
 <div class="charts planbox">
   <div class="chh"><h2>แผนซ้อม</h2><span id="pfInfo" style="font-size:14px;color:var(--dim)">ยังไม่ได้ดึงแผน</span></div>
@@ -241,6 +243,11 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
     <option value="pw">Power (W)</option><option value="pct">%CP</option><option value="ss">ความเร็ว Stryd (km/h)</option><option value="sp">ความเร็วลู่ (km/h)</option>
   </select><button id="bClr" style="min-height:40px">ล้างกราฟ</button></div>
   <div class="ch" id="chM"><svg></svg></div>
+  <div class="up">
+    <input type="text" id="upName" aria-label="ชื่อ activity" placeholder="ชื่อ activity">
+    <button id="bUp">อัปโหลดขึ้น intervals.icu</button>
+  </div>
+  <p id="upMsg" style="margin:6px 0 0;color:var(--dim);font-size:13px">บันทึกเริ่มเองเมื่อมีข้อมูล · ถ้านาฬิกาบันทึกด้วย จะได้ activity ซ้ำใน intervals</p>
 </div>
 </div>
 
@@ -450,13 +457,17 @@ function calcDfa(){
   $('dfaNow').innerHTML=`α1 <b style="color:${rr.a1<0.5?'var(--bad)':rr.a1<0.75?'var(--warn)':'var(--ok)'}">${rr.a1.toFixed(2)}</b> · artifact ${rr.artPct.toFixed(1)}%${rr.artPct>5?' ⚠︎':''}`;
 }
 /* ---------- Session charts ---------- */
-const sess={t0:null,pts:[]};
+const sess={t0:null,pts:[],dist:0,up:null};
+try{const sv=JSON.parse(localStorage.getItem('tm-sess')||'null');if(sv&&sv.pts&&sv.pts.length&&Date.now()-sv.pts[sv.pts.length-1].at<20*60000){Object.assign(sess,sv)}}catch(e){}
 const fmtA=s=>{s=Math.round(s);const m=Math.floor(s/60);return m>=60?`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}h`:`${m}:${String(s%60).padStart(2,'0')}`};
 function sample(){
   const hr=st.hr??(S.tmhr?st.tmHr:null),pw=avg3(st.pw),ssp=avg3(st.ss),sp=st.speed;
   if(!((sp||0)>0.5||hr!=null||pw!=null))return;
   const now=Date.now();if(sess.t0==null)sess.t0=now;
-  sess.pts.push({t:(now-sess.t0)/1000,hr,a1:rr.artPct!=null&&rr.artPct<=10?rr.a1:null,pw:pw==null?null:Math.round(pw),pct:pw==null?null:pw/S.cp*100,ss:ssp,sp:sp>0.5?(calOn()?toTrue(sp):sp):null});
+  const spT=sp>0.5?(calOn()?toTrue(sp):sp):null,spd=ssp!=null&&ssp>0.5?ssp:spT;
+  if(spd)sess.dist+=spd/3.6;
+  sess.pts.push({t:(now-sess.t0)/1000,at:now,hr,a1:rr.artPct!=null&&rr.artPct<=10?rr.a1:null,pw:pw==null?null:Math.round(pw),pct:pw==null?null:pw/S.cp*100,ss:ssp,sp:spT,spd,dist:sess.dist,inc:st.inc});
+  if(sess.pts.length%30===0)try{localStorage.setItem('tm-sess',JSON.stringify(sess))}catch(e){}
 }
 function drawChart(el,key,o){
   const svg=el.querySelector('svg'),W=el.clientWidth,H=el.clientHeight;if(!W)return;
@@ -633,7 +644,7 @@ async function loadPlan(){
   }catch(e){wkMsg('เชื่อมต่อ intervals.icu ไม่ได้: '+e.message)}
 }
 function pick(e){
-  const doc=e.workout_doc,ftp=doc.ftp||S.cp;wk.ftp=ftp;
+  const doc=e.workout_doc,ftp=doc.ftp||S.cp;wk.ftp=ftp;$('upName').value='Treadmill · '+(e.name||'Run');
   wk.steps=flat(doc.steps,ftp);wk.i=0;wk.on=false;wk.left=wk.steps[0]?(wk.steps[0].dur||wk.steps[0].dist):0;
   $('wkSteps').innerHTML=wk.steps.map(s=>{const t=stepTgt(s,0);return`<li>${stepLen(s)} · ${t?esc(t.txt):'ไม่มีเป้า'} · ${esc(s.text)}</li>`}).join('');
   $('wkPlayer').hidden=false;$('bWkPlay').textContent='▶ เริ่มแผน';
@@ -756,6 +767,37 @@ function wkTick(){
   autoTrim();
   if(wk.left<=0){beep(880,.3);goStep(wk.i+1);if(wk.on)flashStart()}else{renderWk();countdown()}
 }
+
+/* ---------- Upload session to intervals.icu as TCX ---------- */
+function buildTcx(pts,name){
+  const iso=ms=>new Date(ms).toISOString(),a=pts[0],z=pts[pts.length-1];
+  const tp=pts.map(p=>`<Trackpoint><Time>${iso(p.at)}</Time><DistanceMeters>${(p.dist||0).toFixed(1)}</DistanceMeters>`+
+    (p.hr?`<HeartRateBpm><Value>${Math.round(p.hr)}</Value></HeartRateBpm>`:'')+
+    `<Extensions><ns3:TPX>${p.spd!=null?`<ns3:Speed>${(p.spd/3.6).toFixed(3)}</ns3:Speed>`:''}${p.pw!=null?`<ns3:Watts>${p.pw}</ns3:Watts>`:''}</ns3:TPX></Extensions></Trackpoint>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Activities><Activity Sport="Running"><Id>${iso(a.at)}</Id><Lap StartTime="${iso(a.at)}"><TotalTimeSeconds>${Math.round((z.at-a.at)/1000)}</TotalTimeSeconds><DistanceMeters>${(z.dist||0).toFixed(1)}</DistanceMeters><Calories>0</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${tp}</Track></Lap><Notes>${esc(name)}</Notes></Activity></Activities></TrainingCenterDatabase>`;
+}
+async function upload(){
+  const msg=t=>{$('upMsg').textContent=t};
+  const pts=sess.pts.filter(p=>p.at);
+  if(!KEY)return msg('ใส่ intervals.icu API key ในตั้งค่าก่อน');
+  if(pts.length<60)return msg('ข้อมูลน้อยกว่า 1 นาที — ยังไม่อัปโหลด');
+  if(sess.up&&$('bUp').dataset.ok!=='1'){$('bUp').dataset.ok='1';$('bUp').textContent='อัปโหลดซ้ำ? กดอีกครั้งเพื่อยืนยัน';return msg(`เซสชันนี้อัปโหลดไปแล้ว (id ${sess.up})`)}
+  const name=$('upName').value.trim()||'Treadmill run';
+  $('bUp').disabled=true;msg('กำลังอัปโหลด…');
+  try{
+    const fd=new FormData();fd.append('file',new Blob([buildTcx(pts,name)],{type:'application/xml'}),'treadmill.tcx');
+    const auth={Authorization:'Basic '+btoa('API_KEY:'+KEY)};
+    const r=await fetch(`https://intervals.icu/api/v1/athlete/0/activities?name=${encodeURIComponent(name)}`,{method:'POST',headers:auth,body:fd});
+    if(r.status===401||r.status===403){msg('API key ไม่ถูกต้อง');return}
+    if(!r.ok){msg('อัปโหลดไม่สำเร็จ (HTTP '+r.status+')');return}
+    const j=await r.json().catch(()=>({}));sess.up=j.id||'ok';
+    try{localStorage.setItem('tm-sess',JSON.stringify(sess))}catch(e){}
+    if(j.id)fetch(`https://intervals.icu/api/v1/activity/${encodeURIComponent(j.id)}`,{method:'PUT',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({trainer:true})}).catch(()=>{});
+    msg(`อัปโหลดแล้ว ✓ ${pts.length} วิ · ${((pts[pts.length-1].dist||0)/1000).toFixed(2)} km${j.id?' · id '+j.id:''}`);
+    log('อัปโหลดขึ้น intervals.icu '+(j.id||''));
+  }catch(e){msg('เชื่อมต่อ intervals.icu ไม่ได้: '+e.message)}
+  finally{$('bUp').disabled=false;$('bUp').dataset.ok='';$('bUp').textContent='อัปโหลดขึ้น intervals.icu'}
+}
 /* ---------- Wiring ---------- */
 /* tap a connected chip = disconnect; leaving the page releases every device so the treadmill advertises again */
 const drop=id=>{const d=devs[id];devs[id]=null;try{if(d&&d.gatt.connected)d.gatt.disconnect()}catch(e){}};
@@ -799,7 +841,9 @@ $('bCal').onclick=calibrate;
 $('bCalReset').onclick=()=>{S.cal={k:1,date:null};save();calText();$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ';$('calBar').style.width='0';render()};
 calText();
 $('selM').value=S.metric;$('selM').onchange=e=>{S.metric=e.target.value;save();drawCharts()};
-$('bClr').onclick=()=>{sess.t0=null;sess.pts=[];drawCharts()};
+$('bClr').onclick=()=>{sess.t0=null;sess.pts=[];sess.dist=0;sess.up=null;try{localStorage.removeItem('tm-sess')}catch(e){}$('upMsg').textContent='ล้างแล้ว — เริ่มบันทึกใหม่เมื่อมีข้อมูล';drawCharts()};
+$('bUp').onclick=upload;
+$('upName').value='Treadmill run';
 new ResizeObserver(()=>drawCharts()).observe($('chHr'));
 $('sTmHr').checked=S.tmhr;$('sTmHr').onchange=e=>{S.tmhr=e.target.checked;save();render()};
 if(!navigator.bluetooth)noBT();
