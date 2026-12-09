@@ -64,7 +64,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
 </style>
 <div class="top">
-  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09d</small></h1>
+  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09e</small></h1>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
@@ -152,7 +152,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .bar{height:8px;border-radius:4px;background:#1d2a33;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .5s}
 </style>
 <div class="cal">
-  <h2>Calibrate ความเร็ว</h2>
+  <h2>Calibrate ลู่ ↔ Stryd</h2>
   <p id="calNow">ยังไม่ได้ calibrate</p>
   <div class="cr"><button id="bCal">Calibrate</button><button id="bCalReset">รีเซ็ต</button></div>
   <p>วิ่งความเร็วคงที่ (ชัน 0%) แล้วกด Calibrate · แอปเทียบความเร็วลู่กับ Stryd 30 วิ แล้วปุ่มความเร็วจะสั่งเป็นความเร็วจริงตาม Stryd</p>
@@ -208,7 +208,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .cur .nx{color:var(--dim);font-size:14px;margin-top:4px}
 .wk .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
 .mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mode button.sel{border-color:var(--blue);background:#0f2233;color:#bfe3ff;font-weight:600}
-#pcalBox p{margin:8px 0 6px}
+#pcalNow{color:var(--dim);font-size:14px}
 #wkSteps{margin:10px 0 0;padding-left:22px;font-size:14px;color:var(--dim);max-height:220px;overflow:auto;font-variant-numeric:tabular-nums}
 #wkSteps li{padding:3px 0}#wkSteps li.on{color:var(--ink);font-weight:600}#wkSteps li.done{text-decoration:line-through;opacity:.6}
 </style>
@@ -219,7 +219,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
   <p id="wkMsg">ใส่ API key ในตั้งค่า แล้วกดดึงแผน</p>
   <div id="wkPlayer" hidden>
     <div class="mode"><button id="mManual">ปรับความเร็วเอง</button><button id="mAuto">อัตโนมัติ</button></div>
-    <div id="pcalBox"><p id="pcalNow"></p><button id="bPcal" style="width:100%">Calibrate power ↔ ความเร็ว (~2 นาที)</button></div>
+    <p id="pcalNow" style="margin:8px 0 0"></p>
     <div class="cur">
       <small id="wkN">–</small>
       <div class="t" id="wkT">–</div>
@@ -248,7 +248,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},wkMode:'manual',pcal:null,vmax:16,metric:'pw'};
+const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},wkMode:'manual',vmax:16,metric:'pw'};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
 if(!S.cal||typeof S.cal.k!=='number')S.cal={k:1,date:null};
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
@@ -548,7 +548,7 @@ setInterval(()=>{
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
   if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
-  render();enforceSpeed();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
+  render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
 },1000);
 let tickN=0;
 
@@ -664,64 +664,47 @@ function renderWk(){
 }
 
 /* ---------- Auto mode: power <-> belt speed model, P = a*v + b ---------- */
-const speedFor=w=>{const c=S.pcal;let v=(w-c.b)/c.a;v=Math.min(S.vmax,tm.spd.max,Math.max(tm.spd.min,v));return Math.round(v*10)/10};
-const p10=()=>{const a=st.p10||[];return a.length?a.reduce((s,x)=>s+x[1],0)/a.length:null};
-function pcalText(){
-  const c=S.pcal,auto=S.wkMode==='auto';
-  $('mManual').classList.toggle('sel',!auto);$('mAuto').classList.toggle('sel',auto);
-  $('pcalBox').hidden=!auto;
-  $('pcalNow').textContent=c?`โมเดล: ${c.a.toFixed(1)} W ต่อ 1 km/h · 200 W ≈ ${((200-c.b)/c.a).toFixed(1)} km/h · ชัน ${c.inc}% · ${c.date}`:'ยังไม่ได้ calibrate — จะ calibrate ให้ก่อนเริ่มแผน';
-  $('wkNote').textContent=auto?'แอปตั้งความเร็วลู่ตามเป้าวัตต์ของแต่ละ step แล้วค่อยปรับละเอียดทีละ 0.1 km/h ทุก 15 วิ · step ที่ไม่มีเป้าวัตต์จะคงความเร็วไว้':'เวลานับเฉพาะตอนลู่เดิน · ปรับความเร็วเองตามคำแนะนำให้วัตต์อยู่ในช่วง';
+/* Auto mode: no separate test. Live ratio W per km/h of belt speed, learned while running steady. */
+const rt={c:null,prev:null,steady:0};
+function updRatio(){
+  const sp=st.speed,p=p10();
+  if(!(sp>3)||p==null){rt.steady=0;rt.prev=sp;return}
+  rt.steady=rt.prev!=null&&Math.abs(sp-rt.prev)<0.05?rt.steady+1:0;rt.prev=sp;
+  if(rt.steady>=12){const c=p/sp;if(c>5&&c<60)rt.c=rt.c==null?c:rt.c*0.9+c*0.1}
 }
-async function pcalRun(){
-  if(wk.cal)return false;
-  if(!tm.cp){wkMsg('ต้องต่อลู่วิ่งก่อน');return false}
-  if(!st.pw.length){wkMsg('ต้องต่อ Stryd และวิ่งอยู่');return false}
-  if(!((st.speed||0)>0.5)){wkMsg('ให้ลู่เดินที่ความเร็ววิ่ง Easy ที่สบายก่อน แล้วกดอีกครั้ง');return false}
-  wk.cal=true;$('bPcal').disabled=true;$('bWkPlay').disabled=true;
-  const bar=$('wkBar'),TOT=95;let t=0;
-  const wait=async(sec,label)=>{for(let i=0;i<sec;i++){wkMsg(`${label} ${sec-i} วิ`);bar.style.width=Math.min(100,++t/TOT*100)+'%';await sleep(1000)}};
-  const sample=async(sec,label)=>{const P=[],V=[];for(let i=0;i<sec;i++){const pw=avg3(st.pw);if(pw!=null&&st.speed>0.5){P.push(pw);V.push(st.speed)}wkMsg(`${label} ${sec-i} วิ`);bar.style.width=Math.min(100,++t/TOT*100)+'%';await sleep(1000)}
-    return P.length>=sec*0.6?{p:P.reduce((a,b)=>a+b)/P.length,v:V.reduce((a,b)=>a+b)/V.length}:null};
-  try{
-    const v1=st.tgt??st.speed;
-    await wait(10,'Calibrate 1/2: วิ่งนิ่ง ๆ ที่ '+v1.toFixed(1)+' km/h');
-    const a1=await sample(30,'Calibrate 1/2: เก็บค่า');
-    if(!a1){wkMsg('ข้อมูล Stryd ไม่พอ — ลองใหม่');return false}
-    const v2=v1+1<=Math.min(S.vmax,tm.spd.max)?v1+1:v1-1;
-    setSpeed(v2,true);
-    await wait(20,'Calibrate 2/2: เปลี่ยนเป็น '+v2.toFixed(1)+' km/h รอให้นิ่ง');
-    const a2=await sample(30,'Calibrate 2/2: เก็บค่า');
-    setSpeed(v1,true);
-    if(!a2){wkMsg('ข้อมูล Stryd ไม่พอ — ลองใหม่');return false}
-    const a=(a2.p-a1.p)/(a2.v-a1.v),b=a1.p-a*a1.v;
-    if(!(a>5&&a<60)){wkMsg(`ผลไม่สมเหตุผล (${a.toFixed(1)} W ต่อ km/h) — วิ่งให้นิ่งแล้วลองใหม่`);return false}
-    const d=new Date();S.pcal={a,b,inc:st.inc??0,date:`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`};save();
-    log(`Power calibrate: P = ${a.toFixed(1)}×v ${b>=0?'+':'−'} ${Math.abs(b).toFixed(0)} (${a1.v.toFixed(1)}→${Math.round(a1.p)} W, ${a2.v.toFixed(1)}→${Math.round(a2.p)} W)`);
-    wkMsg(`Calibrate เสร็จ: ${a1.v.toFixed(1)} km/h = ${Math.round(a1.p)} W · ${a2.v.toFixed(1)} km/h = ${Math.round(a2.p)} W`);
-    return true;
-  }finally{wk.cal=false;$('bPcal').disabled=false;$('bWkPlay').disabled=false;pcalText();renderWk()}
+const C0=20; // first guess, W per km/h, until learned
+const speedFor=w=>{let v=w/(rt.c||C0);v=Math.min(S.vmax,tm.spd.max,Math.max(tm.spd.min,v));return Math.round(v*10)/10};
+function pcalText(){
+  const auto=S.wkMode==='auto';
+  $('mManual').classList.toggle('sel',!auto);$('mAuto').classList.toggle('sel',auto);
+  $('pcalNow').hidden=!auto;
+  $('pcalNow').textContent=rt.c?`อัตโนมัติ: ตอนนี้ ~${rt.c.toFixed(1)} W ต่อ 1 km/h ของลู่ · 200 W ≈ ${(200/rt.c).toFixed(1)} km/h`:'อัตโนมัติ: กำลังเรียนรู้จากการวิ่ง — ช่วงแรกจะค่อย ๆ ปรับความเร็วเข้าหาเป้า';
+  $('wkNote').textContent=auto?'แอปปรับความเร็วลู่ให้วัตต์ Stryd อยู่ในช่วงเป้าของแต่ละ step · step ที่ไม่มีเป้าวัตต์จะคงความเร็วไว้':'เวลานับเฉพาะตอนลู่เดิน · ปรับความเร็วเองตามคำแนะนำให้วัตต์อยู่ในช่วง';
 }
 function applyAuto(){
-  wk.stepT=0;wk.lastTrim=Date.now();
-  const s=wk.steps[wk.i];if(!s||!S.pcal)return;
-  const t=stepTgt(s,0);
-  if(t&&t.lo!=null){wk.base=speedFor((t.lo+t.hi)/2);setSpeed(wk.base,true);log(`Auto: ${s.text} → ${wk.base.toFixed(1)} km/h`)}
-  else wk.base=null;
+  wk.stepT=0;wk.lastTrim=Date.now();wk.base=null;
+  const s=wk.steps[wk.i];if(!s)return;
+  const t=stepTgt(s,0);if(!t||t.lo==null)return;
+  wk.base=speedFor((t.lo+t.hi)/2);setSpeed(wk.base,true);log(`Auto: ${s.text} → ${wk.base.toFixed(1)} km/h${rt.c?'':' (ค่าประมาณ)'}`)
 }
 function autoTrim(){
-  if(S.wkMode!=='auto'||!S.pcal||wk.base==null)return;
+  if(S.wkMode!=='auto'||wk.base==null)return;
   wk.stepT=(wk.stepT||0)+1;
   const s=wk.steps[wk.i],sp=st.tgt??st.speed;if(!s||sp==null)return;
   const hr=st.hr??(S.tmhr?st.tmHr:null),now=Date.now();
   if(hr!=null&&hr>S.cap&&now-wk.lastTrim>=15000){wk.lastTrim=now;setSpeed(sp-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดความเร็ว`);return}
   const t=stepTgt(s,1-wk.left/(s.dur||s.dist||1)),p=p10();
-  if(!t||t.lo==null||p==null||wk.stepT<20||now-wk.lastTrim<15000)return;
-  let nv=null;
-  if(p<t.lo&&!(hr!=null&&hr>=S.cap))nv=sp+0.1;else if(p>t.hi)nv=sp-0.1;
-  if(nv!=null&&Math.abs(nv-wk.base)<=1.0&&nv<=S.vmax){wk.lastTrim=now;setSpeed(nv,true)}
+  if(!t||t.lo==null||p==null)return;
+  if(p>=t.lo&&p<=t.hi)return;
+  if(wk.stepT<20||now-wk.lastTrim<(rt.c?15000:10000))return;
+  let d=((t.lo+t.hi)/2-p)/(rt.c||C0);
+  d=Math.max(-0.5,Math.min(0.5,d));if(Math.abs(d)<0.1)d=d<0?-0.1:0.1;
+  if(d>0&&hr!=null&&hr>=S.cap)return;
+  const nv=Math.min(S.vmax,sp+d);
+  if(Math.abs(nv-wk.base)>(rt.c?1.5:2.5))return;
+  wk.lastTrim=now;setSpeed(nv,true);
 }
-
+const p10=()=>{const a=st.p10||[];return a.length?a.reduce((s,x)=>s+x[1],0)/a.length:null};
 /* ---------- Plan profile chart + 5 s countdown ---------- */
 const stepSec=s=>s.dur||(s.dist?s.dist/(10/3.6):30);
 function planPos(){let e=0;for(let k=0;k<Math.min(wk.i,wk.steps.length);k++)e+=stepSec(wk.steps[k]);const s=wk.steps[wk.i];if(s){const full=s.dur||s.dist;e+=full?stepSec(s)*(1-Math.max(0,wk.left)/full):0}return e}
@@ -801,8 +784,6 @@ $('bWkPlay').onclick=async()=>{
   if(!wk.on&&S.wkMode==='auto'){
     if(!tm.cp)return wkMsg('โหมดอัตโนมัติต้องต่อลู่วิ่ง');
     if(!st.pw.length)return wkMsg('โหมดอัตโนมัติต้องต่อ Stryd');
-    if(!S.pcal&&!(await pcalRun()))return;
-    if(S.pcal&&Math.abs((st.inc??0)-S.pcal.inc)>0.5)log('ความชันต่างจากตอน calibrate — วัตต์อาจคลาด');
     if(!(await startBelt()))return;
     wk.on=true;applyAuto();
   }else wk.on=!wk.on;
@@ -810,7 +791,6 @@ $('bWkPlay').onclick=async()=>{
   keepAwake();renderWk()};
 $('mManual').onclick=()=>{S.wkMode='manual';save();wk.base=null;pcalText()};
 $('mAuto').onclick=()=>{S.wkMode='auto';save();pcalText();if(wk.on)applyAuto()};
-$('bPcal').onclick=()=>{if(!wk.on)pcalRun()};
 $('sVmax').value=S.vmax;$('sVmax').onchange=e=>{const n=parseFloat(e.target.value);if(n>3){S.vmax=n;save()}else e.target.value=S.vmax};
 pcalText();
 $('bWkNx').onclick=()=>{goStep(wk.i+1);if(wk.on)flashStart()};$('bWkPrev').onclick=()=>{goStep(wk.i-1);if(wk.on)flashStart()};
