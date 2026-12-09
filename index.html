@@ -174,6 +174,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 </details>
 <details class="dlog">
   <summary>Log</summary>
+  <button id="bStAll" style="margin-top:8px;width:100%">ค้นหา Stryd แบบแสดงทุกอุปกรณ์ Bluetooth</button>
   <button id="bDrop" style="margin-top:8px;width:100%">ตัดการเชื่อมต่อทุกอุปกรณ์</button>
   <pre id="log"></pre>
 </details>
@@ -363,13 +364,13 @@ function onRsc(e){
   if(f&2&&o+4<=v.byteLength){const d=v.getUint32(o,true)/10;if(st.sDist0==null)st.sDist0=d;st.sDist=d-st.sDist0}
   render();
 }
-async function connectStryd(){
+async function connectStryd(all){
   if(!navigator.bluetooth)return noBT();
   try{
-    const dev=await navigator.bluetooth.requestDevice({filters:[{services:[CPS]},{namePrefix:'Stryd'}],optionalServices:[CPS,RSC]});
+    const dev=await navigator.bluetooth.requestDevice(all===true?{acceptAllDevices:true,optionalServices:[CPS,RSC]}:{filters:[{services:[CPS]},{namePrefix:'Stryd'}],optionalServices:[CPS,RSC]});
     devs.cSt=dev;dev.addEventListener('gattserverdisconnected',()=>{chip('cSt',false,'Stryd');log('Stryd ตัดการเชื่อมต่อ')});
     const gs=await dev.gatt.connect();
-    const c=await(await gs.getPrimaryService(CPS)).getCharacteristic(CPM);
+    let c;try{c=await(await gs.getPrimaryService(CPS)).getCharacteristic(CPM)}catch(x){log('อุปกรณ์นี้ไม่มี power service — ไม่ใช่ Stryd หรือ pod ยังไม่พร้อม');dev.gatt.disconnect();return}
     c.addEventListener('characteristicvaluechanged',onPow);await c.startNotifications();
     try{const r=await(await gs.getPrimaryService(RSC)).getCharacteristic(RSCM);r.addEventListener('characteristicvaluechanged',onRsc);await r.startNotifications()}
     catch(e){log('Stryd ไม่ได้ส่งความเร็ว (RSC) — แสดงแค่ power')}
@@ -742,6 +743,7 @@ function wkTick(){
 const drop=id=>{const d=devs[id];devs[id]=null;try{if(d&&d.gatt.connected)d.gatt.disconnect()}catch(e){}};
 const toggle=(id,fn)=>()=>{const d=devs[id];if(d&&d.gatt.connected){drop(id);log('ตัดการเชื่อมต่อ '+(d.name||id))}else fn()};
 $('cTm').onclick=toggle('cTm',connectTm);$('cSt').onclick=toggle('cSt',connectStryd);$('cHr').onclick=toggle('cHr',connectHr);
+$('bStAll').onclick=()=>connectStryd(true);
 $('bDrop').onclick=()=>{['cTm','cSt','cHr'].forEach(drop);log('ตัดการเชื่อมต่อทั้งหมด')};
 window.addEventListener('pagehide',()=>['cTm','cSt','cHr'].forEach(drop));
 window.addEventListener('beforeunload',()=>['cTm','cSt','cHr'].forEach(drop));
