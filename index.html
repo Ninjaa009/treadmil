@@ -64,7 +64,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
 </style>
 <div class="top">
-  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09b</small></h1>
+  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09c</small></h1>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
@@ -365,10 +365,16 @@ function onRsc(e){
   render();
 }
 async function pickStryd(all){
-  const opts=all===true?[{acceptAllDevices:true,optionalServices:[CPS,RSC]}]
-    :[{filters:[{services:[CPS]},{namePrefix:'Stryd'}],optionalServices:[CPS,RSC]},{filters:[{services:[CPS]}],optionalServices:[RSC]},{filters:[{namePrefix:'Stryd'}],optionalServices:[CPS,RSC]}];
+  const U=n=>`0000${n.toString(16)}-0000-1000-8000-00805f9b34fb`,cps=U(CPS),rsc=U(RSC);
+  const opts=all===true
+    ?[{acceptAllDevices:true,optionalServices:[cps,rsc]},{acceptAllDevices:true}]
+    :[{filters:[{services:[cps]}],optionalServices:[rsc]},{filters:[{services:[cps]}]},{filters:[{namePrefix:'Stryd'}],optionalServices:[cps,rsc]},{filters:[{name:'Stryd'}]}];
   let err;
-  for(const o of opts){try{return await navigator.bluetooth.requestDevice(o)}catch(e){err=e;log(`Stryd: ${e.name} ${e.message||''}`);if(e.name!=='TypeError'&&e.name!=='NotSupportedError')break}}
+  for(const [k,o] of opts.entries()){
+    try{return await navigator.bluetooth.requestDevice(o)}
+    catch(e){err=e;const msg=e&&(e.name||e.message)?`${e.name||''} ${e.message||''}`:String(e);log(`Stryd วิธีที่ ${k+1}: ${msg}`);
+      if(e&&(e.name==='NotFoundError'||e.name==='SecurityError'))break}
+  }
   throw err;
 }
 async function connectStryd(all){
@@ -383,7 +389,7 @@ async function connectStryd(all){
     try{const r=await(await gs.getPrimaryService(RSC)).getCharacteristic(RSCM);r.addEventListener('characteristicvaluechanged',onRsc);await r.startNotifications()}
     catch(e){log('Stryd ไม่ได้ส่งความเร็ว (RSC) — แสดงแค่ power')}
     chip('cSt',true,dev.name||'Stryd');log('เชื่อมต่อ '+(dev.name||'Stryd'));
-  }catch(e){log(e.name==='NotFoundError'?'Stryd: ไม่ได้เลือกอุปกรณ์ หรือไม่พบ Stryd ('+(e.message||'')+')':'Stryd: '+e.message)}
+  }catch(e){log(e&&e.name==='NotFoundError'?'Stryd: ไม่ได้เลือกอุปกรณ์ หรือไม่พบ Stryd':'Stryd: ต่อไม่สำเร็จ ('+(e&&(e.message||e.name)||String(e))+')')}
 }
 
 /* ---------- HR strap ---------- */
