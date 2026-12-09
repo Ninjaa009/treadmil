@@ -23,21 +23,34 @@ button:active{transform:scale(.97)}button:focus-visible,input:focus-visible{outl
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <style>
-/* phone: one column in the original order; iPad landscape: controls left, plan + charts right */
+/* phone: one column; iPad landscape: numbers + current interval + controls left, workout structure + charts right (the main view while running) */
 .wrap{display:flex;flex-direction:column}.colL,.colR{display:contents}
-.top{order:1}#nobt{order:2}.grid{order:3}.row3{order:4}.zone{order:5}.planbox{order:6}.sess{order:7}.ctl{order:8}.wk{order:9}.cal{order:10}.dset{order:11}.dlog{order:12}
+.top{order:1}#nobt{order:2}.grid{order:3}.row3{order:4}.zone{order:5}.planbox{order:6}.curbox{order:7}.sess{order:8}.ctl{order:9}.wk{order:10}.dhist{order:11}.cal{order:12}.dset{order:13}.dlog{order:14}
 @media (min-width:900px) and (orientation:landscape){
-  .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);column-gap:16px;align-items:start;max-width:1400px}
+  .wrap{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);column-gap:16px;align-items:start;max-width:1500px}
   .colL,.colR{display:block}
-  .wrap .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .wrap .m b{font-size:clamp(30px,3.6vw,46px)}.wrap .row3 .m b{font-size:clamp(22px,2.4vw,30px)}
-  .wrap .m em{font-size:13px}
-  .wrap .ch{height:100px}.wrap #chPlan{height:110px}
+  .colR{position:sticky;top:8px}
+  .wrap .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+  .wrap #mA1{grid-column:span 2}
+  .wrap .m{padding:6px 10px}
+  .wrap .m b{font-size:clamp(28px,3.2vw,42px)}.wrap .row3 .m b{font-size:clamp(20px,2.2vw,28px)}
+  .wrap .m em{font-size:12px}.wrap .m small{font-size:12px}
+  .wrap .row3{gap:6px;margin-top:6px}
+  .wrap .zone{display:none}
+  .wrap .curbox .cur{margin-top:8px;padding:8px 10px}
+  .wrap .cur .big b{font-size:clamp(30px,3.4vw,44px)}
+  .wrap .ctl{margin-top:8px;gap:6px}
+  .wrap .ch{height:150px}.wrap #chPlan{height:180px}
   .wrap .colR .charts:first-child{margin-top:4px}
   .wrap #wkSteps,.wrap #wkNote{display:none}
-  .wrap .wk:has(#wkPlayer:not([hidden])) #wkList,.wrap .wk:has(#wkPlayer:not([hidden])) #wkMsg{display:none}
-  .wrap .wk h2{font-size:15px}
-  .wrap .cur .big b{font-size:clamp(30px,3.6vw,44px)}
+  .wrap .top{flex-wrap:nowrap}.wrap h1{font-size:18px;white-space:nowrap}.wrap h1 small{display:none}.wrap .chips{flex-wrap:nowrap}.wrap .chip span{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wrap .chip{min-height:36px;font-size:13px}
+  .wrap .m small,.wrap .m em{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wrap #vTrue{display:none}
+  .wrap .m b{font-size:clamp(26px,2.9vw,38px)}.wrap .row3 .m b{font-size:22px}
+  .wrap .lab,.wrap .ctl>small{display:none}
+  .wrap .ctl button,.wrap .curbox .r3 button{min-height:44px}
+  .wrap .cur .t{font-size:16px}.wrap .cur .big b{font-size:clamp(28px,3vw,38px)}
+  .wrap #wkNext{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
 </style>
 </head>
@@ -50,6 +63,12 @@ button:active{transform:scale(.97)}button:focus-visible,input:focus-visible{outl
 .cdn small{display:block;color:var(--dim);font-weight:400;font-size:14px}
 .cdn.go{border-color:var(--ok)}.cdn.go b{color:var(--ok)}
 </style>
+<style>
+button.tap{background:#1f3a4d!important;border-color:var(--blue)!important;transform:scale(.96)}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);z-index:60;background:rgba(15,34,51,.96);border:1px solid var(--blue);color:#e8f4ff;border-radius:999px;padding:10px 18px;font-weight:600;font-size:16px;box-shadow:0 8px 24px rgba(0,0,0,.45);opacity:0;transition:opacity .15s;pointer-events:none;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+.toast.on{opacity:1}
+</style>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="cdn" id="cdn" hidden role="status" aria-live="assertive"><b id="cdnN">5</b><span id="cdnT"></span></div>
 <div class="wrap">
 <div class="colL">
@@ -64,7 +83,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
 </style>
 <div class="top">
-  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09g</small></h1>
+  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09h</small></h1>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
@@ -82,6 +101,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 .m.big{grid-column:1/-1}
 .row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
 .row3 .m b{font-size:clamp(22px,7vw,30px)}
+#mA1{grid-column:1/-1}#mA1.ok b{color:var(--ok)}#mA1.mid b{color:var(--warn)}#mA1.low b{color:var(--bad)}
 #mPow.ok b{color:var(--ok)}#mPow.hi b{color:var(--warn)}#mHr.bad b{color:var(--bad)}
 </style>
 <div class="grid">
@@ -89,6 +109,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
   <div class="m" id="mSsp"><small>ความเร็ว Stryd km/h (3s)</small><b id="vSsp">–</b><em><span id="vSpace">–</span> · <span id="vDiff">–</span></em></div>
   <div class="m" id="mPow"><small>Stryd power (3s)</small><b id="vPow">–</b><em><span id="vPct">–</span> · <span id="vZone">–</span></em></div>
   <div class="m" id="mHr"><small>HR bpm <span id="vHrSrc"></span></small><b id="vHr">–</b><em>cap <span id="vCap">–</span></em></div>
+  <div class="m a1" id="mA1"><small>DFA α1 (2 นาที)</small><b id="vA1">–</b><em id="vA1s">ต่อสาย H10 เพื่อดู α1</em></div>
 </div>
 <div class="row3">
   <div class="m"><small>ความชัน %</small><b id="vInc">–</b><em>เป้า <span id="vIncT">0.0</span></em></div>
@@ -114,6 +135,17 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
   <div id="alert"></div>
 </div>
 
+<div class="curbox" id="curBox" hidden>
+    <div class="cur">
+      <small id="wkN">–</small>
+      <div class="t" id="wkT">–</div>
+      <div class="big"><b id="wkLeft">0:00</b><span id="wkTgt">–</span></div>
+      <div id="wkHint"></div>
+      <div class="bar"><i id="wkBar"></i></div>
+      <div class="nx" id="wkNext"></div>
+    </div>
+    <div class="r3"><button id="bWkPrev">◀ ก่อนหน้า</button><button id="bWkPlay">▶ เริ่มแผน</button><button id="bWkNx">ถัดไป ▶</button></div>
+</div>
 <style>
 .ctl{margin-top:12px;display:grid;gap:8px}
 .r{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
@@ -145,6 +177,49 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .chk input{width:22px;height:22px}
 #log{font-size:12px;color:var(--dim);white-space:pre-wrap;max-height:140px;overflow:auto;margin:8px 0 0}
 </style>
+<style>
+.wk{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.wk h2{font-size:17px;margin:0 0 6px}.wk p{margin:6px 0;color:var(--dim);font-size:14px}
+.wk .cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.wk input[type=date]{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 10px;width:100%}
+#wkList{display:grid;gap:6px;margin-top:8px}#wkList button{text-align:left}#wkList button.sel{border-color:var(--blue)}
+.cur{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.cur small{color:var(--dim);font-size:13px}.cur .t{font-size:18px;font-weight:600;margin:2px 0}
+.cur .big{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cur .big b{font-size:clamp(34px,11vw,48px);line-height:1;font-variant-numeric:tabular-nums}
+.cur .big span{font-size:20px;font-weight:600;white-space:nowrap}
+#wkHint{margin-top:6px;font-weight:600;min-height:22px}#wkHint.ok{color:var(--ok)}#wkHint.lo,#wkHint.hi{color:var(--warn)}
+.cur .nx{color:var(--dim);font-size:14px;margin-top:4px}
+.curbox .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.curbox{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:2px 12px 10px}
+.curbox[hidden]{display:none}
+.mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mode button.sel{border-color:var(--blue);background:#0f2233;color:#bfe3ff;font-weight:600}
+#pcalNow{color:var(--dim);font-size:14px}
+#wkSteps{margin:10px 0 0;padding-left:22px;font-size:14px;color:var(--dim);max-height:220px;overflow:auto;font-variant-numeric:tabular-nums}
+#wkSteps li{padding:3px 0}#wkSteps li.on{color:var(--ink);font-weight:600}#wkSteps li.done{text-decoration:line-through;opacity:.6}
+</style>
+<div class="wk">
+  <h2>แผนซ้อมจาก intervals.icu</h2>
+  <div class="cr"><input type="date" id="wkDate" aria-label="วันที่"><button id="bWkLoad">ดึงแผน</button></div>
+  <div id="wkList"></div>
+  <p id="wkMsg">ใส่ API key ในตั้งค่า แล้วกดดึงแผน</p>
+  <div id="wkPlayer" hidden>
+    <div class="mode"><button id="mManual">ปรับความเร็วเอง</button><button id="mAuto">อัตโนมัติ</button></div>
+    <p id="pcalNow" style="margin:8px 0 0"></p>
+    <p id="wkNote"></p>
+    <ol id="wkSteps"></ol>
+  </div>
+</div>
+<style>
+.dhist .hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.dhist .hrow b{display:block;font-size:15px}.dhist .hrow small{display:block;color:var(--dim);font-size:13px}
+.dhist .okc{color:var(--ok)!important}.dhist .warnc{color:var(--warn)!important}
+.dhist .hb{display:flex;gap:6px}.dhist .hb button{min-height:40px;font-size:14px;padding:0 10px}
+</style>
+<details class="dhist" open>
+  <summary>ประวัติในเครื่อง (<span id="histN">0</span>)</summary>
+  <div id="histList"></div>
+</details>
 <style>
 .cal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
 .cal h2{font-size:17px;margin:0 0 4px}.cal p{margin:4px 0;color:var(--dim);font-size:14px}
@@ -189,51 +264,12 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .chh select{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 8px}
 #dfaNow{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
 .up{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px}.up input{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+#bSave{font-weight:600}.up2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 #bUp{background:#0f2233;border-color:var(--blue);color:#bfe3ff;font-weight:600}
 </style>
 <div class="charts planbox">
   <div class="chh"><h2>แผนซ้อม</h2><span id="pfInfo" style="font-size:14px;color:var(--dim)">ยังไม่ได้ดึงแผน</span></div>
   <div class="ch" id="chPlan" style="height:120px"><svg></svg></div>
-</div>
-<style>
-.wk{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
-.wk h2{font-size:17px;margin:0 0 6px}.wk p{margin:6px 0;color:var(--dim);font-size:14px}
-.wk .cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
-.wk input[type=date]{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 10px;width:100%}
-#wkList{display:grid;gap:6px;margin-top:8px}#wkList button{text-align:left}#wkList button.sel{border-color:var(--blue)}
-.cur{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
-.cur small{color:var(--dim);font-size:13px}.cur .t{font-size:18px;font-weight:600;margin:2px 0}
-.cur .big{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
-.cur .big b{font-size:clamp(34px,11vw,48px);line-height:1;font-variant-numeric:tabular-nums}
-.cur .big span{font-size:20px;font-weight:600;white-space:nowrap}
-#wkHint{margin-top:6px;font-weight:600;min-height:22px}#wkHint.ok{color:var(--ok)}#wkHint.lo,#wkHint.hi{color:var(--warn)}
-.cur .nx{color:var(--dim);font-size:14px;margin-top:4px}
-.wk .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
-.mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mode button.sel{border-color:var(--blue);background:#0f2233;color:#bfe3ff;font-weight:600}
-#pcalNow{color:var(--dim);font-size:14px}
-#wkSteps{margin:10px 0 0;padding-left:22px;font-size:14px;color:var(--dim);max-height:220px;overflow:auto;font-variant-numeric:tabular-nums}
-#wkSteps li{padding:3px 0}#wkSteps li.on{color:var(--ink);font-weight:600}#wkSteps li.done{text-decoration:line-through;opacity:.6}
-</style>
-<div class="wk">
-  <h2>แผนซ้อมจาก intervals.icu</h2>
-  <div class="cr"><input type="date" id="wkDate" aria-label="วันที่"><button id="bWkLoad">ดึงแผน</button></div>
-  <div id="wkList"></div>
-  <p id="wkMsg">ใส่ API key ในตั้งค่า แล้วกดดึงแผน</p>
-  <div id="wkPlayer" hidden>
-    <div class="mode"><button id="mManual">ปรับความเร็วเอง</button><button id="mAuto">อัตโนมัติ</button></div>
-    <p id="pcalNow" style="margin:8px 0 0"></p>
-    <div class="cur">
-      <small id="wkN">–</small>
-      <div class="t" id="wkT">–</div>
-      <div class="big"><b id="wkLeft">0:00</b><span id="wkTgt">–</span></div>
-      <div id="wkHint"></div>
-      <div class="bar"><i id="wkBar"></i></div>
-      <div class="nx" id="wkNext"></div>
-    </div>
-    <div class="r3"><button id="bWkPrev">◀ ก่อนหน้า</button><button id="bWkPlay">▶ เริ่มแผน</button><button id="bWkNx">ถัดไป ▶</button></div>
-    <p id="wkNote"></p>
-    <ol id="wkSteps"></ol>
-  </div>
 </div>
 <div class="charts sess">
   <div class="chh"><h2>กราฟเซสชัน</h2><span id="dfaNow">α1 – · artifact –</span></div>
@@ -245,9 +281,10 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
   <div class="ch" id="chM"><svg></svg></div>
   <div class="up">
     <input type="text" id="upName" aria-label="ชื่อ activity" placeholder="ชื่อ activity">
-    <button id="bUp">อัปโหลดขึ้น intervals.icu</button>
+    <button id="bSave">บันทึกลงเครื่อง</button>
   </div>
-  <p id="upMsg" style="margin:6px 0 0;color:var(--dim);font-size:13px">บันทึกเริ่มเองเมื่อมีข้อมูล · ถ้านาฬิกาบันทึกด้วย จะได้ activity ซ้ำใน intervals</p>
+  <div class="up2"><button id="bEnd">จบเซสชัน (บันทึก + เริ่มใหม่)</button><button id="bUp">อัปโหลดขึ้น intervals.icu</button></div>
+  <p id="upMsg" style="margin:6px 0 0;color:var(--dim);font-size:13px">บันทึกเองทุกวินาที และเก็บลงเครื่องอัตโนมัติทุก 1 นาที · ถ้านาฬิกาบันทึกด้วย จะได้ activity ซ้ำใน intervals</p>
 </div>
 </div>
 
@@ -268,6 +305,9 @@ const st={speed:null,inc:null,dist:null,tmHr:null,hr:null,tgt:null,incT:0,secs:0
 const avg3=a=>a.length?a.reduce((s,x)=>s+x[1],0)/a.length:null;
 let lastAuto=0;
 
+let toastT;
+function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),1600)}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b){b.classList.add('tap');setTimeout(()=>b.classList.remove('tap'),220)}},true);
 function log(t){const l=$('log');const d=new Date();l.textContent=`${d.toLocaleTimeString()} ${t}\n`+l.textContent.slice(0,4000)}
 function chip(id,on,name){const c=$(id);c.classList.toggle('on',on);if(name)c.querySelector('span').textContent=name}
 
@@ -302,20 +342,20 @@ function setSpeed(v,raw){
   if(calOn()&&!raw){st.tgtTrue=Math.round(v*10)/10;v=toTm(st.tgtTrue)}
   const inc=tm.spd.inc>0?tm.spd.inc:0.1;
   v=Math.min(tm.spd.max,Math.max(tm.spd.min,v));v=Math.round(Math.round(v/inc)*inc*100)/100;
-  st.tgt=v;render();clearTimeout(spdT);
+  st.tgt=v;render();toast(`ความเร็ว → ${(st.tgtTrue??v).toFixed(1)} km/h`);clearTimeout(spdT);
   enf.n=0;
   spdT=setTimeout(()=>sendSpeed(v),250);
 }
 function setInc(v){
   if(!tm.cp){log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return}
   v=Math.min(tm.inc.max,Math.max(tm.inc.min,v));v=Math.round(v*2)/2;
-  st.incT=v;render();clearTimeout(incT);
+  st.incT=v;render();toast(`ความชัน → ${v.toFixed(1)}%`);clearTimeout(incT);
   incT=setTimeout(async()=>{if(await ensureCtl()){const x=Math.round(v*10)&0xffff;cpWrite([0x03,x&255,x>>8],'Set incline')}},250);
 }
 
 /* Speed lock: belts that run a 3 s start countdown ignore speed sent meanwhile, so re-send until the belt matches */
 const enf={n:0,last:0,prev:null,still:0};
-async function sendSpeed(v){if(!tm.cp||!(await ensureCtl()))return;enf.last=Date.now();const x=Math.round(v*100);return cpWrite([0x02,x&255,(x>>8)&255],'Set speed')}
+async function sendSpeed(v){if(!tm.cp||!(await ensureCtl()))return;enf.last=Date.now();const x=Math.round(v*100);const ok=await cpWrite([0x02,x&255,(x>>8)&255],'Set speed');toast(ok?`✓ ลู่รับความเร็ว ${v.toFixed(1)} km/h`:'✗ ลู่ไม่รับคำสั่งความเร็ว');return ok}
 function enforceSpeed(){
   const sp=st.speed;if(!tm.cp||st.tgt==null||sp==null)return;
   if(Math.abs(sp-st.tgt)<=0.15){enf.n=0;enf.still=0;enf.prev=sp;return}
@@ -452,8 +492,9 @@ function calcDfa(){
   const n=rr.acc.length,a=rr.art.length;
   if(!rr.any){$('dfaNow').textContent='α1 – · ต่อสายคาดอกที่ส่ง RR (เช่น Polar H10)';return}
   rr.artPct=n+a?a/(n+a)*100:null;
-  if(n<100||rr.acc[n-1].t-rr.acc[0].t<90000){rr.a1=null;$('dfaNow').textContent=`α1 กำลังเก็บข้อมูล… (${n} beats)`;return}
+  if(n<100||rr.acc[n-1].t-rr.acc[0].t<90000){rr.a1=null;$('vA1').textContent='…';$('vA1s').textContent=`กำลังเก็บข้อมูล ${n} beats`;$('dfaNow').textContent=`α1 กำลังเก็บข้อมูล… (${n} beats)`;return}
   rr.a1=dfaA1(rr.acc.map(x=>x.v));
+  { const v=rr.a1,t=$('mA1');$('vA1').textContent=v.toFixed(2);t.className='m a1 '+(v<0.5?'low':v<0.75?'mid':'ok');$('vA1s').textContent=`${v>=0.75?'ต่ำกว่า VT1 (Easy)':v>=0.5?'ระหว่าง VT1–VT2':'เหนือ VT2'} · artifact ${rr.artPct.toFixed(1)}%${rr.artPct>5?' ⚠︎':''}` }
   $('dfaNow').innerHTML=`α1 <b style="color:${rr.a1<0.5?'var(--bad)':rr.a1<0.75?'var(--warn)':'var(--ok)'}">${rr.a1.toFixed(2)}</b> · artifact ${rr.artPct.toFixed(1)}%${rr.artPct>5?' ⚠︎':''}`;
 }
 /* ---------- Session charts ---------- */
@@ -474,7 +515,7 @@ function drawChart(el,key,o){
   const pts=sess.pts,L=34,R=8,T=16,B=16,pw=W-L-R,ph=H-T-B;
   const vals=pts.map(p=>p[key]).filter(v=>v!=null);
   let lo=o.lo,hi=o.hi;
-  if(lo==null||hi==null){let mn=vals.length?Math.min(...vals):Infinity,mx=vals.length?Math.max(...vals):-Infinity;(o.refs||[]).forEach(r=>{mn=Math.min(mn,r.v);mx=Math.max(mx,r.v)});if(o.band){mn=Math.min(mn,o.band[0]);mx=Math.max(mx,o.band[1])}if(!isFinite(mn)){mn=0;mx=1}const sp=o.span||1;if(mx-mn<sp){const c=(mx+mn)/2;mn=c-sp/2;mx=c+sp/2}const pad=(mx-mn)*0.1;lo=lo??mn-pad;hi=hi??mx+pad}
+  if(lo==null||hi==null){let mn=vals.length?Math.min(...vals):Infinity,mx=vals.length?Math.max(...vals):-Infinity;(o.refs||[]).forEach(r=>{mn=Math.min(mn,r.v);mx=Math.max(mx,r.v)});if(o.band){mn=Math.min(mn,o.band[0]);mx=Math.max(mx,o.band[1])}if(!isFinite(mn)){mn=0;mx=1}const nonneg=mn>=0,sp=o.span||1;if(mx-mn<sp){const c=(mx+mn)/2;mn=c-sp/2;mx=c+sp/2}const pad=(mx-mn)*0.1;lo=lo??(nonneg?Math.max(0,mn-pad):mn-pad);hi=hi??mx+pad}
   const tmax=Math.max(60,pts.length?pts[pts.length-1].t:60);
   const X=t=>L+t/tmax*pw,Y=v=>T+(1-(Math.min(hi,Math.max(lo,v))-lo)/(hi-lo))*ph;
   const step=Math.max(1,Math.ceil(pts.length/pw));let d='',pen=false;
@@ -570,6 +611,7 @@ setInterval(()=>{
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
   if(S.auto&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
+  if(tickN%60===0&&sess.pts.length>=60)saveSession(false);
   render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
 },1000);
 let tickN=0;
@@ -658,7 +700,7 @@ function pick(e){
   const doc=e.workout_doc,ftp=doc.ftp||S.cp;wk.ftp=ftp;$('upName').value='Treadmill · '+(e.name||'Run');
   wk.steps=flat(doc.steps,ftp);wk.i=0;wk.on=false;wk.left=wk.steps[0]?(wk.steps[0].dur||wk.steps[0].dist):0;
   $('wkSteps').innerHTML=wk.steps.map(s=>{const t=stepTgt(s,0);return`<li>${stepLen(s)} · ${t?esc(t.txt):'ไม่มีเป้า'} · ${esc(s.text)}</li>`}).join('');
-  $('wkPlayer').hidden=false;$('bWkPlay').textContent='▶ เริ่มแผน';
+  $('wkPlayer').hidden=false;$('curBox').hidden=false;$('bWkPlay').textContent='▶ เริ่มแผน';
   wkMsg(`${e.name||'Workout'} · ${wk.steps.length} step · threshold ${ftp} W`);renderWk();
 }
 function beep(f=880,d=.18){try{if(!wk.ac)return;const o=wk.ac.createOscillator(),g=wk.ac.createGain();o.frequency.value=f;g.gain.value=.15;o.connect(g).connect(wk.ac.destination);o.start();o.stop(wk.ac.currentTime+d)}catch(e){}}
@@ -788,32 +830,79 @@ function buildTcx(pts,name){
     `<Extensions><ns3:TPX>${p.spd!=null?`<ns3:Speed>${(p.spd/3.6).toFixed(3)}</ns3:Speed>`:''}${p.pw!=null?`<ns3:Watts>${p.pw}</ns3:Watts>`:''}</ns3:TPX></Extensions></Trackpoint>`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Activities><Activity Sport="Running"><Id>${iso(a.at)}</Id><Lap StartTime="${iso(a.at)}"><TotalTimeSeconds>${Math.round((z.at-a.at)/1000)}</TotalTimeSeconds><DistanceMeters>${(z.dist||0).toFixed(1)}</DistanceMeters><Calories>0</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${tp}</Track></Lap><Notes>${esc(name)}</Notes></Activity></Activities></TrainingCenterDatabase>`;
 }
+/* ---------- On-device history (IndexedDB), like a phone workout app: every session is kept here first ---------- */
+let dbp=null;
+const idb=()=>dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('treadmill',1);r.onupgradeneeded=()=>r.result.createObjectStore('sessions',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+const tx=async(mode,fn)=>{const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('sessions',mode),s=t.objectStore('sessions');let out;const q=fn(s);if(q)q.onsuccess=()=>{out=q.result};t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error)})};
+const dbPut=o=>tx('readwrite',s=>s.put(o)),dbAll=()=>tx('readonly',s=>s.getAll()),dbGet=id=>tx('readonly',s=>s.get(id)),dbDel=id=>tx('readwrite',s=>s.delete(id));
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+function summary(pts){const a=pts[0],z=pts[pts.length-1],w=pts.filter(p=>p.pw!=null),r=pts.filter(p=>p.hr!=null);
+  return{start:a.at,dur:Math.round((z.at-a.at)/1000),dist:z.dist||0,avgW:w.length?Math.round(w.reduce((s,p)=>s+p.pw,0)/w.length):null,avgHr:r.length?Math.round(r.reduce((s,p)=>s+p.hr,0)/r.length):null}}
+async function saveSession(manual){
+  const pts=sess.pts.filter(p=>p.at);
+  if(pts.length<30){if(manual)toast('ข้อมูลน้อยกว่า 30 วินาที — ยังไม่บันทึก');return false}
+  const rec={id:pts[0].at,name:$('upName').value.trim()||'Treadmill run',up:sess.up||null,...summary(pts),pts};
+  try{await dbPut(rec);sess.saved=Date.now();if(manual){toast('✓ บันทึกลงเครื่องแล้ว');$('upMsg').textContent='บันทึกลงเครื่องแล้ว · ดูได้ในประวัติในเครื่อง'}renderHist();return true}
+  catch(e){if(manual)toast('✗ บันทึกลงเครื่องไม่ได้');log('บันทึกลงเครื่องไม่ได้: '+(e&&e.message));return false}
+}
+async function uploadPts(pts,name){
+  if(!KEY)throw 'ใส่ intervals.icu API key ในตั้งค่าก่อน';
+  const fd=new FormData();fd.append('file',new Blob([buildTcx(pts,name)],{type:'application/xml'}),'treadmill.tcx');
+  const auth={Authorization:'Basic '+btoa('API_KEY:'+KEY)};
+  let r;try{r=await fetch(`https://intervals.icu/api/v1/athlete/0/activities?name=${encodeURIComponent(name)}`,{method:'POST',headers:auth,body:fd})}catch(e){throw 'เชื่อมต่อ intervals.icu ไม่ได้'}
+  if(r.status===401||r.status===403)throw 'API key ไม่ถูกต้อง';
+  if(!r.ok)throw 'อัปโหลดไม่สำเร็จ (HTTP '+r.status+')';
+  const j=await r.json().catch(()=>({}));
+  if(j.id)fetch(`https://intervals.icu/api/v1/activity/${encodeURIComponent(j.id)}`,{method:'PUT',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({trainer:true})}).catch(()=>{});
+  log('อัปโหลดขึ้น intervals.icu '+(j.id||''));return j.id||'ok';
+}
 async function upload(){
   const msg=t=>{$('upMsg').textContent=t};
   const pts=sess.pts.filter(p=>p.at);
-  if(!KEY)return msg('ใส่ intervals.icu API key ในตั้งค่าก่อน');
   if(pts.length<60)return msg('ข้อมูลน้อยกว่า 1 นาที — ยังไม่อัปโหลด');
-  if(sess.up&&$('bUp').dataset.ok!=='1'){$('bUp').dataset.ok='1';$('bUp').textContent='อัปโหลดซ้ำ? กดอีกครั้งเพื่อยืนยัน';return msg(`เซสชันนี้อัปโหลดไปแล้ว (id ${sess.up})`)}
-  const name=$('upName').value.trim()||'Treadmill run';
-  $('bUp').disabled=true;msg('กำลังอัปโหลด…');
+  if(sess.up&&$('bUp').dataset.ok!=='1'){$('bUp').dataset.ok='1';$('bUp').textContent='อัปโหลดซ้ำ? กดอีกครั้ง';return msg(`เซสชันนี้อัปโหลดไปแล้ว (id ${sess.up})`)}
+  await saveSession(false);
+  $('bUp').disabled=true;msg('กำลังอัปโหลด…');toast('กำลังอัปโหลด…');
   try{
-    const fd=new FormData();fd.append('file',new Blob([buildTcx(pts,name)],{type:'application/xml'}),'treadmill.tcx');
-    const auth={Authorization:'Basic '+btoa('API_KEY:'+KEY)};
-    const r=await fetch(`https://intervals.icu/api/v1/athlete/0/activities?name=${encodeURIComponent(name)}`,{method:'POST',headers:auth,body:fd});
-    if(r.status===401||r.status===403){msg('API key ไม่ถูกต้อง');return}
-    if(!r.ok){msg('อัปโหลดไม่สำเร็จ (HTTP '+r.status+')');return}
-    const j=await r.json().catch(()=>({}));sess.up=j.id||'ok';
+    sess.up=await uploadPts(pts,$('upName').value.trim()||'Treadmill run');
     try{localStorage.setItem('tm-sess',JSON.stringify(sess))}catch(e){}
-    if(j.id)fetch(`https://intervals.icu/api/v1/activity/${encodeURIComponent(j.id)}`,{method:'PUT',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({trainer:true})}).catch(()=>{});
-    msg(`อัปโหลดแล้ว ✓ ${pts.length} วิ · ${((pts[pts.length-1].dist||0)/1000).toFixed(2)} km${j.id?' · id '+j.id:''}`);
-    log('อัปโหลดขึ้น intervals.icu '+(j.id||''));
-  }catch(e){msg('เชื่อมต่อ intervals.icu ไม่ได้: '+e.message)}
+    await saveSession(false);
+    msg(`อัปโหลดแล้ว ✓ ${fmtA(pts.length)} · ${((pts[pts.length-1].dist||0)/1000).toFixed(2)} km`);toast('✓ อัปโหลดขึ้น intervals.icu แล้ว');
+  }catch(e){msg(String(e));toast('✗ '+e)}
   finally{$('bUp').disabled=false;$('bUp').dataset.ok='';$('bUp').textContent='อัปโหลดขึ้น intervals.icu'}
+}
+async function shareTcx(rec){
+  const f=new File([buildTcx(rec.pts,rec.name)],`${rec.name.replace(/[^\w\u0E00-\u0E7F-]+/g,'_')}.tcx`,{type:'application/xml'});
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:rec.name});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+}
+async function renderHist(){
+  let all=[];try{all=(await dbAll())||[]}catch(e){$('histList').innerHTML='<p>เครื่องนี้เก็บประวัติไม่ได้</p>';return}
+  all.sort((a,b)=>b.id-a.id);$('histN').textContent=all.length;
+  if(!all.length){$('histList').innerHTML='<p>ยังไม่มีเซสชันที่บันทึกไว้</p>';return}
+  $('histList').innerHTML=all.map(r=>{const d=new Date(r.start);return`<div class="hrow" data-id="${r.id}">
+    <div><b>${esc(r.name)}</b><small>${d.toLocaleDateString('th-TH',{day:'numeric',month:'short'})} ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})} · ${fmtA(r.dur)} · ${(r.dist/1000).toFixed(2)} km${r.avgW!=null?' · '+r.avgW+' W':''}${r.avgHr!=null?' · HR '+r.avgHr:''}</small>
+    <small class="${r.up?'okc':'warnc'}">${r.up?'✓ อัปโหลดแล้ว':'ยังไม่อัปโหลด'}</small></div>
+    <div class="hb"><button data-a="up">อัปโหลด</button><button data-a="sh">ไฟล์</button><button data-a="del">ลบ</button></div></div>`}).join('');
+}
+async function histAction(e){
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const id=+b.closest('.hrow').dataset.id,rec=await dbGet(id);if(!rec)return;
+  if(b.dataset.a==='sh')return shareTcx(rec);
+  if(b.dataset.a==='del'){if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='ยืนยันลบ';setTimeout(()=>{b.dataset.ok='';b.textContent='ลบ'},3000);return}
+    await dbDel(id);toast('ลบแล้ว');renderHist();return}
+  if(b.dataset.a==='up'){
+    if(rec.up&&b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='อัปซ้ำ?';setTimeout(()=>{b.dataset.ok='';b.textContent='อัปโหลด'},3000);return}
+    b.disabled=true;b.textContent='…';toast('กำลังอัปโหลด…');
+    try{rec.up=await uploadPts(rec.pts,rec.name);await dbPut(rec);toast('✓ อัปโหลดขึ้น intervals.icu แล้ว');if(sess.pts[0]&&sess.pts[0].at===rec.id)sess.up=rec.up}
+    catch(x){toast('✗ '+x)}
+    renderHist();
+  }
 }
 /* ---------- Wiring ---------- */
 /* tap a connected chip = disconnect; leaving the page releases every device so the treadmill advertises again */
 const drop=id=>{const d=devs[id];devs[id]=null;try{if(d&&d.gatt.connected)d.gatt.disconnect()}catch(e){}};
-const toggle=(id,fn)=>()=>{const d=devs[id];if(d&&d.gatt.connected){drop(id);log('ตัดการเชื่อมต่อ '+(d.name||id))}else fn()};
+const toggle=(id,fn)=>()=>{const d=devs[id];if(d&&d.gatt.connected){drop(id);toast('ตัดการเชื่อมต่อ '+(d.name||''));log('ตัดการเชื่อมต่อ '+(d.name||id))}else{toast('กำลังค้นหาอุปกรณ์…');fn()}};
 $('cTm').onclick=toggle('cTm',connectTm);$('cSt').onclick=toggle('cSt',connectStryd);$('cHr').onclick=toggle('cHr',connectHr);
 $('bStAll').onclick=()=>connectStryd(true);
 $('bDrop').onclick=()=>{['cTm','cSt','cHr'].forEach(drop);log('ตัดการเชื่อมต่อทั้งหมด')};
@@ -824,9 +913,9 @@ document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setSpeed(baseSpee
 document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>setInc(b.dataset.abs?parseFloat(b.dataset.i):st.incT+parseFloat(b.dataset.i)));
 $('spdPre').innerHTML=[6,7,8,9,10,11,12].map(v=>`<button data-p="${v}">${v.toFixed(1)}</button>`).join('');
 $('spdPre').querySelectorAll('button').forEach(b=>b.onclick=()=>setSpeed(parseFloat(b.dataset.p)));
-$('bStart').onclick=async()=>{keepAwake();if(!tm.cp)return log('ยังไม่ได้เชื่อมต่อลู่วิ่ง');startBelt()};
-$('bPause').onclick=async()=>{if(tm.cp&&await ensureCtl())cpWrite([0x08,0x02],'Pause')};
-$('bStop').onclick=async()=>{if(!tm.cp)return;st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
+$('bStart').onclick=async()=>{keepAwake();if(!tm.cp){toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return log('ยังไม่ได้เชื่อมต่อลู่วิ่ง')}toast('▶ Start — รอลู่นับถอยหลัง');startBelt()};
+$('bPause').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('❚❚ Pause');if(await ensureCtl())cpWrite([0x08,0x02],'Pause')};
+$('bStop').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('■ STOP');st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
 $('wkDate').value=today();$('bWkLoad').onclick=loadPlan;
@@ -841,19 +930,23 @@ $('bWkPlay').onclick=async()=>{
     if(!(await startBelt()))return;
     wk.on=true;applyAuto();
   }else wk.on=!wk.on;
-  if(wk.on)flashStart();else $('cdn').hidden=true;
+  if(wk.on){flashStart();toast('▶ เริ่มแผน')}else{$('cdn').hidden=true;toast('❚❚ หยุดแผน')}
   keepAwake();renderWk()};
-$('mManual').onclick=()=>{S.wkMode='manual';save();wk.base=null;pcalText()};
-$('mAuto').onclick=()=>{S.wkMode='auto';save();pcalText();if(wk.on)applyAuto()};
+$('mManual').onclick=()=>{S.wkMode='manual';save();wk.base=null;pcalText();toast('โหมด: ปรับความเร็วเอง')};
+$('mAuto').onclick=()=>{S.wkMode='auto';save();pcalText();toast('โหมด: อัตโนมัติ');if(wk.on)applyAuto()};
 $('sVmax').value=S.vmax;$('sVmax').onchange=e=>{const n=parseFloat(e.target.value);if(n>3){S.vmax=n;save()}else e.target.value=S.vmax};
 pcalText();
-$('bWkNx').onclick=()=>{goStep(wk.i+1);if(wk.on)flashStart()};$('bWkPrev').onclick=()=>{goStep(wk.i-1);if(wk.on)flashStart()};
+$('bWkNx').onclick=()=>{goStep(wk.i+1);toast('ถัดไป ▶');if(wk.on)flashStart()};$('bWkPrev').onclick=()=>{goStep(wk.i-1);toast('◀ ก่อนหน้า');if(wk.on)flashStart()};
 new ResizeObserver(()=>drawPlan()).observe($('chPlan'));
 $('bCal').onclick=calibrate;
 $('bCalReset').onclick=()=>{S.cal={k:1,date:null};save();calText();$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ';$('calBar').style.width='0';render()};
 calText();
 $('selM').value=S.metric;$('selM').onchange=e=>{S.metric=e.target.value;save();drawCharts()};
-$('bClr').onclick=()=>{sess.t0=null;sess.pts=[];sess.dist=0;sess.up=null;try{localStorage.removeItem('tm-sess')}catch(e){}$('upMsg').textContent='ล้างแล้ว — เริ่มบันทึกใหม่เมื่อมีข้อมูล';drawCharts()};
+const newSess=()=>{sess.t0=null;sess.pts=[];sess.dist=0;sess.up=null;sess.saved=null;try{localStorage.removeItem('tm-sess')}catch(e){}drawCharts()};
+$('bClr').onclick=async()=>{if(sess.pts.length>=30)await saveSession(false);newSess();$('upMsg').textContent='เซสชันเดิมเก็บในประวัติแล้ว — เริ่มบันทึกใหม่';toast('ล้างกราฟแล้ว (เก็บข้อมูลเดิมลงเครื่อง)')};
+$('bSave').onclick=()=>saveSession(true);
+$('bEnd').onclick=async()=>{if(sess.pts.length<30){toast('ยังไม่มีข้อมูลให้บันทึก');return}if(await saveSession(false)){newSess();toast('✓ บันทึกลงเครื่อง และเริ่มเซสชันใหม่');$('upMsg').textContent='เซสชันก่อนหน้าอยู่ในประวัติในเครื่อง — อัปโหลดจากตรงนั้นได้'}};
+$('histList').onclick=histAction;renderHist();
 $('bUp').onclick=upload;
 $('upName').value='Treadmill run';
 new ResizeObserver(()=>drawCharts()).observe($('chHr'));
