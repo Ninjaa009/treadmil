@@ -64,7 +64,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
 </style>
 <div class="top">
-  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09f</small></h1>
+  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09g</small></h1>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
@@ -517,6 +517,16 @@ function noBT(){$('nobt').style.display='block';log('ไม่มี Web Bluetoo
 const fmtT=s=>{s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
 const pace=k=>{if(!k||k<0.5)return'–';const s=Math.round(3600/k);return`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}/km`};
 function zoneName(p){if(p<S.lo)return'ต่ำกว่า Easy';if(p<=S.hi)return'Easy ≤ VT1';if(p<90)return'Heavy (เกิน VT1)';if(p<=100)return'Threshold';if(p<=115)return'Interval';return'Repetition'}
+/* The easy HR cap applies only to easy work: free running, or a plan step whose power target tops out within the Easy band.
+   Hard steps (threshold, VO2max, strides) and steps with no power target are never capped; after a hard step the cap waits 60 s for HR to settle. */
+function capOn(){
+  if(typeof wk==='undefined'||!wk.on||!wk.steps[wk.i])return true;
+  const s=wk.steps[wk.i];if(s.hi==null)return false;
+  if(s.hi/(wk.ftp||S.cp)*100>S.hi+1)return false;
+  const prev=wk.steps[wk.i-1],hardBefore=prev&&(prev.hi==null||prev.hi/(wk.ftp||S.cp)*100>S.hi+1);
+  const into=s.dur?s.dur-wk.left:(wk.stepT||0);
+  return !(hardBefore&&into<60);
+}
 function render(){
   const sp=st.speed;
   $('vSpd').textContent=sp==null?'–':sp.toFixed(1);
@@ -539,15 +549,16 @@ function render(){
   $('mPow').className='m'+(pct==null?'':pct>S.hi?' hi':pct>=S.lo?' ok':'');
   $('vAvg').textContent=st.n?Math.round(st.sum/st.n):'–';
   const hr=st.hr??(S.tmhr?st.tmHr:null);
-  $('vHr').textContent=hr==null?'–':hr;$('vCap').textContent=S.cap;
+  $('vHr').textContent=hr==null?'–':hr;
   $('vHrSrc').textContent=st.hr!=null?'· สาย HR':hr!=null?'· จากลู่วิ่ง':'';
-  $('mHr').className='m'+(hr!=null&&hr>S.cap?' bad':'');
+  $('mHr').className='m'+(hr!=null&&hr>S.cap&&capOn()?' bad':'');
+  $('vCap').textContent=capOn()?S.cap:S.cap+' (ไม่ใช้ใน step นี้)';
   $('vTime').textContent=fmtT(st.secs);
   $('vDist').textContent=((st.dist>0?st.dist:st.locDist)/1000).toFixed(2);
   const W=130;$('band').style.left=S.lo/W*100+'%';$('band').style.width=(S.hi-S.lo)/W*100+'%';$('cpl').style.left=100/W*100+'%';
   $('mk').style.left=(pct==null?0:Math.min(pct,W)/W*100)+'%';
   const a=$('alert');
-  if(hr!=null&&hr>S.cap){a.className='bad';a.textContent=`HR ${hr} เกิน cap ${S.cap} — ลดความเร็วลง`}
+  if(hr!=null&&hr>S.cap&&capOn()){a.className='bad';a.textContent=`HR ${hr} เกิน cap ${S.cap} — ลดความเร็วลง`}
   else if(pct!=null&&pct>S.hi&&(sp||0)>0.5){a.className='warn';a.textContent=`วัตต์ ${Math.round(pct)}% CP เกินช่วง Easy (${S.hi}%)`}
   else{a.className='';a.textContent=''}
 }
@@ -558,7 +569,7 @@ setInterval(()=>{
   if(sp>0.5){st.secs++;st.locDist+=sp/3.6}
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
-  if(S.auto&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
+  if(S.auto&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
   render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
 },1000);
 let tickN=0;
@@ -703,14 +714,15 @@ function autoTrim(){
   wk.stepT=(wk.stepT||0)+1;
   const s=wk.steps[wk.i],sp=st.tgt??st.speed;if(!s||sp==null)return;
   const hr=st.hr??(S.tmhr?st.tmHr:null),now=Date.now();
-  if(hr!=null&&hr>S.cap&&now-wk.lastTrim>=15000){wk.lastTrim=now;setSpeed(sp-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดความเร็ว`);return}
+  const cap=capOn();
+  if(cap&&hr!=null&&hr>S.cap&&now-wk.lastTrim>=15000){wk.lastTrim=now;setSpeed(sp-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดความเร็ว`);return}
   const t=stepTgt(s,1-wk.left/(s.dur||s.dist||1)),p=p10();
   if(!t||t.lo==null||p==null)return;
   if(p>=t.lo&&p<=t.hi)return;
   if(wk.stepT<20||now-wk.lastTrim<(rt.c?15000:10000))return;
   let d=((t.lo+t.hi)/2-p)/(rt.c||C0);
   d=Math.max(-0.5,Math.min(0.5,d));if(Math.abs(d)<0.1)d=d<0?-0.1:0.1;
-  if(d>0&&hr!=null&&hr>=S.cap)return;
+  if(cap&&d>0&&hr!=null&&hr>=S.cap)return;
   const nv=Math.min(S.vmax,sp+d);
   if(Math.abs(nv-wk.base)>(rt.c?1.5:2.5))return;
   wk.lastTrim=now;setSpeed(nv,true);
