@@ -364,10 +364,18 @@ function onRsc(e){
   if(f&2&&o+4<=v.byteLength){const d=v.getUint32(o,true)/10;if(st.sDist0==null)st.sDist0=d;st.sDist=d-st.sDist0}
   render();
 }
+async function pickStryd(all){
+  const opts=all===true?[{acceptAllDevices:true,optionalServices:[CPS,RSC]}]
+    :[{filters:[{services:[CPS]},{namePrefix:'Stryd'}],optionalServices:[CPS,RSC]},{filters:[{services:[CPS]}],optionalServices:[RSC]},{filters:[{namePrefix:'Stryd'}],optionalServices:[CPS,RSC]}];
+  let err;
+  for(const o of opts){try{return await navigator.bluetooth.requestDevice(o)}catch(e){err=e;log(`Stryd: ${e.name} ${e.message||''}`);if(e.name!=='TypeError'&&e.name!=='NotSupportedError')break}}
+  throw err;
+}
 async function connectStryd(all){
+  log(all===true?'ค้นหาทุกอุปกรณ์…':'ค้นหา Stryd…');
   if(!navigator.bluetooth)return noBT();
   try{
-    const dev=await navigator.bluetooth.requestDevice(all===true?{acceptAllDevices:true,optionalServices:[CPS,RSC]}:{filters:[{services:[CPS]},{namePrefix:'Stryd'}],optionalServices:[CPS,RSC]});
+    const dev=await navigator.bluetooth.pickStryd(all);
     devs.cSt=dev;dev.addEventListener('gattserverdisconnected',()=>{chip('cSt',false,'Stryd');log('Stryd ตัดการเชื่อมต่อ')});
     const gs=await dev.gatt.connect();
     let c;try{c=await(await gs.getPrimaryService(CPS)).getCharacteristic(CPM)}catch(x){log('อุปกรณ์นี้ไม่มี power service — ไม่ใช่ Stryd หรือ pod ยังไม่พร้อม');dev.gatt.disconnect();return}
@@ -375,7 +383,7 @@ async function connectStryd(all){
     try{const r=await(await gs.getPrimaryService(RSC)).getCharacteristic(RSCM);r.addEventListener('characteristicvaluechanged',onRsc);await r.startNotifications()}
     catch(e){log('Stryd ไม่ได้ส่งความเร็ว (RSC) — แสดงแค่ power')}
     chip('cSt',true,dev.name||'Stryd');log('เชื่อมต่อ '+(dev.name||'Stryd'));
-  }catch(e){if(e.name!=='NotFoundError')log('Stryd: '+e.message)}
+  }catch(e){log(e.name==='NotFoundError'?'Stryd: ไม่ได้เลือกอุปกรณ์ หรือไม่พบ Stryd ('+(e.message||'')+')':'Stryd: '+e.message)}
 }
 
 /* ---------- HR strap ---------- */
