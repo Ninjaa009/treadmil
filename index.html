@@ -83,7 +83,7 @@ h1{font-size:22px;margin:4px 0;font-weight:700;letter-spacing:.5px}
 #nobt{display:none;background:#3a2a07;border:1px solid var(--warn);color:#ffe2a8;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:15px}
 </style>
 <div class="top">
-  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09i</small></h1>
+  <h1>Treadmill Control <small style="font-size:12px;color:var(--dim);font-weight:400">v2026.12.09j</small></h1>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span></button>
@@ -221,6 +221,9 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
   <div id="histList"></div>
 </details>
 <style>
+.cr3{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px;margin-top:8px;align-items:end}.cr3 label{font-size:13px;color:var(--dim);display:grid;gap:4px}.cr3 input{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 10px;width:100%}
+#bCalAll{background:#0f2a1c;border-color:var(--ok);color:var(--ok);font-weight:700}
+.cr4{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;margin-top:8px}.cr4 button{min-height:40px;font-size:13px}
 .cal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
 .cal h2{font-size:17px;margin:0 0 4px}.cal p{margin:4px 0;color:var(--dim);font-size:14px}
 .cal .cr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-top:8px}
@@ -229,13 +232,11 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <div class="cal">
   <h2>Calibrate ลู่ ↔ Stryd</h2>
   <p id="calNow">ยังไม่ได้ calibrate</p>
-  <div class="cr"><button id="bCal">Calibrate</button><button id="bCalReset">รีเซ็ต</button></div>
-  <p>วิ่งความเร็วคงที่ (ชัน 0%) แล้วกด Calibrate · แอปเทียบความเร็วลู่กับ Stryd 30 วิ แล้วปุ่มความเร็วจะสั่งเป็นความเร็วจริงตาม Stryd</p>
-  <div class="bar"><i id="calBar"></i></div>
-  <p id="calMsg"></p>
-  <div class="cr" style="margin-top:10px"><button id="bAcc">ทดสอบอัตราเร่งลู่ (~30 วิ)</button><button id="bAccReset">รีเซ็ต</button></div>
   <p id="accNow"></p>
-  <p>วิ่งที่ความเร็วสบาย (≥ 6 km/h) แล้วกด · แอปเร่งลู่ขึ้น +2 km/h แล้วลดกลับ วัดว่าลู่ใช้เวลาเท่าไหร่ · ใช้คำนวณว่าต้องเร่งก่อนเริ่ม interval กี่วินาที</p>
+  <div class="cr3"><label>ความเร็ว<input type="number" id="calV" inputmode="decimal" step="0.5" aria-label="ความเร็วที่ใช้ calibrate km/h"></label><button id="bCalAll">▶ เริ่ม Calibrate อัตโนมัติ</button></div>
+  <div class="bar"><i id="calBar"></i></div>
+  <p id="calMsg">ยืนพร้อมบนลู่ กดปุ่ม → นับถอยหลัง 3 วิ → ลู่เดินและเร่งเป็นความเร็วที่ตั้งเอง → วัดความเร็ว Stryd 1 นาที → ทดสอบอัตราเร่ง (+2 km/h แล้วกลับ) · รวม ~2½ นาที</p>
+  <div class="cr4"><button id="bCal">วัดความเร็วอย่างเดียว</button><button id="bAcc">วัดอัตราเร่งอย่างเดียว</button><button id="bCalReset">รีเซ็ต</button></div>
 </div>
 <details class="dset">
   <summary>ตั้งค่า</summary>
@@ -295,7 +296,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},acc:null,wkMode:'manual',vmax:16,metric:'pw'};
+const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},acc:null,calV:9,wkMode:'manual',vmax:16,metric:'pw'};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
 if(!S.cal||typeof S.cal.k!=='number')S.cal={k:1,date:null};
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
@@ -637,8 +638,8 @@ async function calibrate(){
   if(!tm.cp)return $('calMsg').textContent='ต่อลู่วิ่งก่อน';
   if(!((st.speed||0)>0.5))return $('calMsg').textContent='ให้ลู่เดินด้วยความเร็วคงที่ก่อน';
   if(!st.ss.length)return $('calMsg').textContent='ยังไม่มีความเร็วจาก Stryd — ต่อ Stryd แล้ววิ่งสักครู่';
-  calRun={stop:false};$('bCal').textContent='ยกเลิก';
-  const N=30,t0=st.tgt,tA=[],sA=[];
+  calRun={stop:false,ok:false};$('bCal').textContent='ยกเลิก';
+  calRun.ok=false;const N=60,t0=st.tgt,tA=[],sA=[];
   try{
     for(let i=0;i<N;i++){
       if(calRun.stop){$('calMsg').textContent='ยกเลิกแล้ว — ค่าเดิมไม่เปลี่ยน';return}
@@ -651,8 +652,8 @@ async function calibrate(){
     const m=a=>a.reduce((x,y)=>x+y,0)/a.length,mt=m(tA),ms=m(sA),cv=Math.sqrt(m(sA.map(x=>(x-ms)**2)))/ms*100;
     const d=new Date();S.cal={k:ms/mt,date:`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`};save();calText();
     $('calMsg').textContent=`ลู่ ${mt.toFixed(2)} · Stryd ${ms.toFixed(2)} km/h`+(cv>4?` · ไม่ค่อยนิ่ง (CV ${cv.toFixed(1)}%) ลองวัดซ้ำ`:' · บันทึกแล้ว');
-    log(`Calibrate: k = ${S.cal.k.toFixed(3)}`);
-  }finally{calRun=null;$('bCal').textContent='Calibrate';render()}
+    log(`Calibrate: k = ${S.cal.k.toFixed(3)}`);calRun.ok=true;
+  }finally{const ok=calRun&&calRun.ok;calRun=null;$('bCal').textContent='วัดความเร็วอย่างเดียว';render();return ok}
 }
 
 /* ---------- intervals.icu: today's planned workout ---------- */
@@ -799,6 +800,36 @@ function drawPlan(){
   $('pfInfo').textContent=s?`Interval ${wk.i+1}/${wk.steps.length} · ${s.text}`:'จบแผนแล้ว ✓';
 }
 let cdLast=null;
+
+/* moved below */
+/* ---------- One-button calibration: countdown, start belt, hold speed, measure speed 60 s, then acceleration ---------- */
+let calAll=null;
+async function preCount(n,label){const box=$('cdn');box.className='cdn go';box.hidden=false;
+  for(let k=n;k>0;k--){if(calAll&&calAll.stop)break;$('cdnN').textContent=k;$('cdnT').innerHTML=`${label}<small>เตรียมตัวบนลู่</small>`;beep(660,.1);await sleep(1000)}
+  box.hidden=true;box.className='cdn'}
+async function autoCal(){
+  if(calAll){calAll.stop=true;if(calRun)calRun.stop=true;toast('ยกเลิก Calibrate');return}
+  if(!tm.cp)return toast('ต่อลู่วิ่งก่อน');
+  const v0=Math.min(S.vmax,tm.spd.max,Math.max(6,parseFloat($('calV').value)||9));S.calV=v0;save();
+  try{wk.ac=wk.ac||new(window.AudioContext||window.webkitAudioContext)();wk.ac.resume()}catch(e){}
+  calAll={stop:false};$('bCalAll').textContent='■ ยกเลิก';keepAwake();
+  const msg=t=>{$('calMsg').textContent=t};
+  try{
+    await preCount(3,'เริ่ม Calibrate');if(calAll.stop)return msg('ยกเลิกแล้ว');
+    msg('สั่งลู่เริ่ม…');if(!(await startBelt()))return msg('ลู่ไม่เริ่มเดิน — ลองใหม่');
+    setSpeed(v0,true);msg(`เร่งเป็น ${v0.toFixed(1)} km/h…`);
+    for(let i=0;i<40&&!calAll.stop&&!(Math.abs((st.speed||0)-v0)<=0.15);i++)await sleep(1000);
+    if(calAll.stop)return msg('ยกเลิกแล้ว');
+    for(let i=10;i>0&&!calAll.stop;i--){msg(`วิ่งให้นิ่งที่ ${v0.toFixed(1)} km/h… ${i} วิ`);await sleep(1000)}
+    if(calAll.stop)return msg('ยกเลิกแล้ว');
+    if(st.ss.length){toast('วัดความเร็ว 1 นาที');await calibrate()}
+    else{toast('ไม่มีความเร็วจาก Stryd — ข้ามการวัดความเร็ว');msg('ไม่มีความเร็วจาก Stryd — ข้ามไปวัดอัตราเร่ง')}
+    if(calAll.stop)return msg('ยกเลิกแล้ว');
+    await sleep(1500);toast('วัดอัตราเร่งลู่');await accTest();
+    if(calAll.stop)return;
+    msg(`✓ Calibrate เสร็จ — ลู่อยู่ที่ ${v0.toFixed(1)} km/h วิ่งต่อหรือกด STOP ได้เลย`);toast('✓ Calibrate เสร็จ');beep(880,.3);
+  }finally{calAll=null;$('bCalAll').textContent='▶ เริ่ม Calibrate อัตโนมัติ'}
+}
 
 /* ---------- Belt acceleration test + lead time before hard intervals ---------- */
 const ACC0=0.5; // km/h per s, typical home treadmill, until measured
@@ -979,8 +1010,8 @@ pcalText();
 $('bWkNx').onclick=()=>{goStep(wk.i+1);toast('ถัดไป ▶');if(wk.on)flashStart()};$('bWkPrev').onclick=()=>{goStep(wk.i-1);toast('◀ ก่อนหน้า');if(wk.on)flashStart()};
 new ResizeObserver(()=>drawPlan()).observe($('chPlan'));
 $('bCal').onclick=calibrate;
-$('bAcc').onclick=accTest;$('bAccReset').onclick=()=>{S.acc=null;save();accText();toast('รีเซ็ตอัตราเร่งแล้ว')};accText();
-$('bCalReset').onclick=()=>{S.cal={k:1,date:null};save();calText();$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ';$('calBar').style.width='0';render()};
+$('bAcc').onclick=accTest;$('bCalAll').onclick=autoCal;$('calV').value=S.calV;accText();
+$('bCalReset').onclick=()=>{S.cal={k:1,date:null};S.acc=null;save();calText();accText();toast('รีเซ็ต Calibrate แล้ว');$('calMsg').textContent='รีเซ็ตแล้ว — ปุ่มสั่งความเร็วลู่ตรง ๆ และใช้อัตราเร่งค่าประมาณ';$('calBar').style.width='0';render()};
 calText();
 $('selM').value=S.metric;$('selM').onchange=e=>{S.metric=e.target.value;save();drawCharts()};
 const newSess=()=>{sess.t0=null;sess.pts=[];sess.dist=0;sess.up=null;sess.saved=null;try{localStorage.removeItem('tm-sess')}catch(e){}drawCharts()};
