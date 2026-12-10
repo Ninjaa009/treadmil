@@ -9,7 +9,7 @@ Read this first in a new chat. It holds the decisions and context from the chat 
 
 ## Workflow the user expects
 - Make changes in `draft.html` first and send screenshots; promote to `index.html` only when the user says so ("ตัวหลักเลย"). After promoting, `draft.html` = `index.html`.
-- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.10b`). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
+- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.10b` in index, `v2026.12.11a` in draft). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
 - Run the tests (below) before pushing, then commit and push to `main`.
 - The intervals.icu API key is stored only in the device's localStorage (`tm-icu-key`). Never put a key in the repo.
 
@@ -17,6 +17,7 @@ Read this first in a new chat. It holds the decisions and context from the chat 
 - Run power targets are % of CP only, never hard-coded watts. Stryd CP = 255 W (setting `S.cp`).
 - Running zones follow Palladino (Stryd): Easy = 65–80 % CP (VT1 ≈ 75–80 %), domains 65 / 80 / 90 / 100 / 115 %.
 - HR cap 144 applies only to free running and easy steps (target top ≤ Easy upper + 1 %), never to VO₂max / threshold / strides, with 60 s grace after a hard step (`capOn()`).
+- HR cap hysteresis (`S.hys`, default 4 bpm, in settings): over the cap sets `capLatch` (`updCap` in the 1 s tick); it clears only at HR ≤ cap − hys. While held (`capHold()`) nothing speeds the belt up: auto trim, `applyAuto` on a new easy step, and the manual tap-to-set hint. Release says "เร่งได้" in manual mode.
 - DFA α1: 2-min window, box sizes 4–16, artifact filter (300–2000 ms, >20 % from the median of the last 5). VT1 = 0.75, VT2 = 0.5.
 
 ## Architecture (all inside one `<script>{ … }</script>` block)
@@ -42,7 +43,9 @@ pip install playwright && playwright install chromium
 python3 tests/run_test.py   # full iPad session: connect, drops + reconnect, stale HR, adjust, lock, 19-min ramp, summary, upload, hold-delete
 python3 tests/test2.py      # phone: reload resume, remembered devices, offline plan, multi-speed calibration
 python3 tests/test3.py      # manual-mode tap-to-set speed suggestion
+python3 tests/test4.py      # HR cap hysteresis: slow over cap, hold between cap−hys and cap, speed up below
 ```
+Tests load `index.html`; set `TM_FILE=draft.html` to test the draft. `SIM.hrFix` pins HR. test2's reload check is occasionally flaky — rerun before suspecting a change.
 `tests/sim.js` fakes the treadmill, Stryd, H10 (RR whitens with intensity so α1 falls), intervals.icu and speech. Screenshots go to `tests/out/` (git-ignored).
 
 ## Not yet verified on real hardware
@@ -50,4 +53,3 @@ python3 tests/test3.py      # manual-mode tap-to-set speed suggestion
 
 ## Backlog the user has seen
 - Built-in ramp-test workout for VT1, VT1 trend across sessions, auto screen lock when a plan starts.
-- HR cap hysteresis (re-accelerate only 3–5 bpm under the cap).

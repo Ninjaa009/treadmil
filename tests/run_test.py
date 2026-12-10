@@ -11,7 +11,7 @@ for k, f in enumerate([0.55, 0.62, 0.68, 0.74, 0.80, 0.86, 0.92, 0.98]):
 steps.append({"duration": 120, "_power": {"start": 140, "end": 160}, "text": "Cool-down"})
 plan = {"id": 777, "name": "Ramp test 8×2′", "type": "Run", "workout_doc": {"ftp": CP, "steps": steps}}
 SIM = open(os.path.join(HERE,'sim.js')).read()
-URL = 'file://'+os.path.join(os.path.dirname(HERE),'index.html')
+URL = 'file://'+os.path.join(os.path.dirname(HERE),os.environ.get('TM_FILE','index.html'))
 log = []
 def note(*a):
     s = ' '.join(str(x) for x in a); log.append(s); print(s, flush=True)

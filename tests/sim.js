@@ -45,7 +45,7 @@ let p1=0,p2=0,p3=0,beatAcc=0;
 const g=()=>{let s=0;for(let k=0;k<6;k++)s+=Math.random();return(s-3)/0.707};
 setInterval(()=>{
   const v=SIM.spd*SIM.kTrue;SIM.pw=v>0.5?Math.round(21.5*v+0.8*SIM.inc*v+g()*4):0;
-  const hrT=SIM.pw?60+0.4*SIM.pw:70;SIM.hr+=(hrT-SIM.hr)/30;
+  const hrT=SIM.pw?60+0.4*SIM.pw:70;SIM.hr+=(hrT-SIM.hr)/30;if(SIM.hrFix!=null)SIM.hr=SIM.hrFix;
   if(stDev.gatt.connected&&!SIM.silent.cSt&&v>0.5){pwc.fire([0,0,SIM.pw&255,(SIM.pw>>8)&255]);const s=Math.round(v/3.6*256);rsc.fire([0,s&255,s>>8,170])}
   if(hrDev.gatt.connected&&!SIM.silent.cHr){
     const f=Math.min(1.1,SIM.pw/255),w=Math.max(0.05,Math.min(1,1.35-1.25*f)),base=60000/SIM.hr,amp=Math.max(6,30*(1.2-f));

@@ -294,7 +294,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 <div class="cdn" id="cdn" hidden role="status" aria-live="assertive"><div class="cdnum"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" class="trk"/><circle cx="32" cy="32" r="29" class="run" id="cdnRing" pathLength="100"/></svg><b id="cdnN">5</b></div><span id="cdnT"></span></div>
 
 <header class="top">
-  <h1>Treadmill <small>v2026.12.10b</small></h1>
+  <h1>Treadmill <small>v2026.12.11a</small></h1>
   <nav class="tabs" aria-label="หน้า"><button data-view="run">วิ่ง</button><button data-view="setup">เตรียม</button><button data-view="hist">ประวัติ</button></nav>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span><em></em></button>
@@ -414,6 +414,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
       <label>ความเร็วสูงสุดโหมดอัตโนมัติ (km/h)<input type="number" id="sVmax" inputmode="decimal"></label>
       <label>Easy ล่าง (%CP)<input type="number" id="sLo" inputmode="numeric"></label>
       <label>Easy บน (%CP)<input type="number" id="sHi" inputmode="numeric"></label>
+      <label>เร่งกลับเมื่อ HR ต่ำกว่า cap (bpm)<input type="number" id="sHys" inputmode="numeric" min="0" max="10"></label>
       <label class="chk"><input type="checkbox" id="sVoice">เสียงพูดบอก interval, เวลาที่เหลือ และคำเตือน</label>
       <label class="chk"><input type="checkbox" id="sAuto">ลดความเร็วอัตโนมัติ 0.2 km/h ทุก 15 วิ เมื่อ HR เกิน cap</label>
       <label class="chk"><input type="checkbox" id="sTmHr">ใช้ HR จากลู่วิ่ง (ด้ามจับ) เมื่อไม่ได้ต่อสาย HR</label>
@@ -444,7 +445,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={cp:255,lo:65,hi:80,cap:144,auto:false,tmhr:true,cal:{k:1,date:null},acc:null,calV:9,wkMode:'manual',vmax:16,metric:'pw',voice:true};
+const S={cp:255,lo:65,hi:80,cap:144,hys:4,auto:false,tmhr:true,cal:{k:1,date:null},acc:null,calV:9,wkMode:'manual',vmax:16,metric:'pw',voice:true};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tm-settings')||'{}'))}catch(e){}
 if(!S.cal||typeof S.cal.k!=='number')S.cal={k:1,date:null};
 if(S.cal.date&&!Array.isArray(S.cal.pts))S.cal.pts=[{v:parseFloat(S.calV)||9,k:S.cal.k}];if(!Array.isArray(S.cal.pts))S.cal.pts=[];S.calV=String(S.calV??'9');
@@ -758,6 +759,17 @@ function capOn(){
   const into=s.dur?s.dur-wk.left:(wk.stepT||0);
   return !(hardBefore&&into<60);
 }
+/* Hysteresis: once HR goes over the cap the hold stays on until HR is back at or below cap − S.hys.
+   While held nothing speeds the belt up (auto trim, new easy step, manual hint), so speed does not saw-tooth around the cap. */
+let capLatch=false;
+function updCap(hr){
+  const was=capLatch;
+  if(hr==null||!capOn())capLatch=false;
+  else if(hr>S.cap)capLatch=true;
+  else if(hr<=S.cap-S.hys)capLatch=false;
+  if(was&&!capLatch&&hr!=null&&capOn()){log(`HR ${hr} ≤ ${S.cap-S.hys} — เร่งกลับได้`);if(S.wkMode!=='auto'&&(st.speed||0)>0.5)say(`ชีพจรลงเหลือ ${hr} แล้ว เร่งได้`)}
+}
+const capHold=()=>capLatch&&capOn();
 function render(){
   const sp=st.speed;
   $('vSpd').textContent=sp==null?'–':sp.toFixed(1);
@@ -784,7 +796,7 @@ function render(){
   $('vHrSrc').textContent=st.hr!=null?'· สาย HR':hr!=null?'· จากลู่วิ่ง':'';
   try{const s=wk.on&&wk.steps[wk.i],t=s&&stepTgt(s,0);$('vTgtW').textContent=t&&t.lo!=null?'เป้า '+t.txt:''}catch(e){}
   $('mHr').className='m'+(hr!=null&&hr>S.cap&&capOn()?' bad':'');
-  $('vCap').textContent=capOn()?S.cap:S.cap+' (ไม่ใช้)';
+  $('vCap').textContent=!capOn()?S.cap+' (ไม่ใช้)':capHold()&&!(hr>S.cap)?`${S.cap} · รอ ≤${S.cap-S.hys}`:S.cap;
   $('sessStat').innerHTML=`เวลาวิ่ง <b>${fmtT(sess.mov||0)}</b> · ระยะ <b>${(sess.dist/1000).toFixed(2)}</b> km · เฉลี่ย <b>${sess.sn?Math.round(sess.sw/sess.sn):'–'}</b> W · ชัน <b>${st.inc==null?'–':st.inc.toFixed(1)}</b>%`;
   $('vTime').textContent=fmtT(sess.mov||0);
   $('vDist').textContent=(sess.dist/1000).toFixed(2);
@@ -802,6 +814,7 @@ function render(){
   const gk=sk.map(x=>Math.round(x[0])).join();if($('gScale').dataset.k!==gk){$('gScale').dataset.k=gk;$('gScale').innerHTML=sk.map(([v,c])=>`<span class="${c==='cp'?'':c}" style="left:${gp(v)}%">${c==='cp'?'CP':Math.round(v)}</span>`).join('')}
   const a=$('alert');
   if(hr!=null&&hr>S.cap&&capOn()){a.className='bad';a.textContent=`HR ${hr} เกิน cap ${S.cap} — ลดความเร็วลง`}
+  else if(capHold()&&hr!=null&&(sp||0)>0.5){a.className='warn';a.textContent=`HR ${hr} ยังไม่ต่ำกว่า ${S.cap-S.hys} — คงความเร็วไว้ก่อน ยังไม่เร่ง`}
   else if(pct!=null&&pct>S.hi&&(sp||0)>0.5){a.className='warn';a.textContent=`วัตต์ ${Math.round(pct)}% CP เกินช่วง Easy (${S.hi}%)`}
   else{a.className='';a.textContent=''}
   $('mA1').classList.toggle('none',!rr.any);
@@ -813,6 +826,7 @@ setInterval(()=>{
   if(sp>0.5){st.secs++;st.locDist+=sp/3.6}
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
+  updCap(hr);
   if(S.auto&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
   if(tickN%60===0&&sess.pts.length>=60)saveSession(false);
   render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
@@ -936,8 +950,9 @@ function renderWk(){
   $('wkTgt').textContent=t?t.txt:'ไม่มีเป้า';
   $('wkBar').style.width=Math.min(100,frac*100)+'%';
   const pw=st.pw.length?avg3(st.pw):null,hk=$('wkHint');
-  if(t&&t.lo!=null&&pw!=null){const p=Math.round(pw);const cur=st.tgt??st.speed,sug=S.wkMode!=='auto'&&cur>3&&p>60?Math.round(Math.min(S.vmax,Math.max(cur-3,Math.min(cur+3,cur*((t.lo+t.hi)/2)/p)))*10)/10:null,sv=sug&&Math.abs(sug-cur)>=0.1&&(p<t.lo||p>t.hi)?sug:'';hk.dataset.sug=sv;
-    if(p<t.lo){hk.className='lo';hk.textContent=`${p} W · ต่ำกว่าเป้า — `+(sv?`แตะเพื่อตั้ง ${sv} km/h`:'เร่งขึ้นเล็กน้อย')}else if(p>t.hi){hk.className='hi';hk.textContent=`${p} W · เกินเป้า — `+(sv?`แตะเพื่อตั้ง ${sv} km/h`:'ลดความเร็ว')}else{hk.className='ok';hk.textContent=`${p} W · อยู่ในช่วง ✓`}}
+  if(t&&t.lo!=null&&pw!=null){const p=Math.round(pw);const cur=st.tgt??st.speed,sug=S.wkMode!=='auto'&&cur>3&&p>60?Math.round(Math.min(S.vmax,Math.max(cur-3,Math.min(cur+3,cur*((t.lo+t.hi)/2)/p)))*10)/10:null,sv=sug&&Math.abs(sug-cur)>=0.1&&(p<t.lo||p>t.hi)&&!(p<t.lo&&capHold())?sug:'';hk.dataset.sug=sv;
+    if(p<t.lo&&capHold()){hk.className='hi';hk.textContent=`${p} W · ต่ำกว่าเป้า แต่ HR ยังสูง — รอ HR ≤ ${S.cap-S.hys} ก่อนเร่ง`}
+    else if(p<t.lo){hk.className='lo';hk.textContent=`${p} W · ต่ำกว่าเป้า — `+(sv?`แตะเพื่อตั้ง ${sv} km/h`:'เร่งขึ้นเล็กน้อย')}else if(p>t.hi){hk.className='hi';hk.textContent=`${p} W · เกินเป้า — `+(sv?`แตะเพื่อตั้ง ${sv} km/h`:'ลดความเร็ว')}else{hk.className='ok';hk.textContent=`${p} W · อยู่ในช่วง ✓`}}
   else{hk.className='';hk.dataset.sug='';hk.textContent=s.lo==null&&s.hlo==null?'ทำตามคำอธิบายของช่วงนี้':''}
   if(wk.on&&tm.cp&&!((st.speed||0)>0.5)){hk.className='lo';hk.textContent='ลู่ยังไม่เดิน — เวลาหยุดนับจนกว่าจะกด Start'}
   $('curBox').dataset.s=hk.className==='ok'?'in':hk.className;
@@ -968,7 +983,9 @@ function applyAuto(){
   wk.stepT=0;wk.lastTrim=Date.now();wk.base=null;
   const s=wk.steps[wk.i];if(!s)return;
   const t=stepTgt(s,0);if(!t||t.lo==null)return;
-  wk.base=speedFor((t.lo+t.hi)/2);setSpeed(wk.base,true);log(`Auto: ${s.text} → ${wk.base.toFixed(1)} km/h${rt.c?'':' (ค่าประมาณ)'}`)
+  wk.base=speedFor((t.lo+t.hi)/2);const cur=st.tgt??st.speed;
+  if(capHold()&&cur!=null&&cur>0.5&&wk.base>cur){log(`Auto: ${s.text} — HR ยังสูง คง ${cur.toFixed(1)} km/h (เป้า ${wk.base.toFixed(1)})`);return}
+  setSpeed(wk.base,true);log(`Auto: ${s.text} → ${wk.base.toFixed(1)} km/h${rt.c?'':' (ค่าประมาณ)'}`)
 }
 function autoTrim(){
   if(S.wkMode!=='auto'||wk.base==null||wk.pre===wk.i+1)return;
@@ -983,9 +1000,9 @@ function autoTrim(){
   if(wk.stepT<20||now-wk.lastTrim<(rt.c?15000:10000))return;
   let d=((t.lo+t.hi)/2-p)/(rt.c||C0);
   d=Math.max(-0.5,Math.min(0.5,d));if(Math.abs(d)<0.1)d=d<0?-0.1:0.1;
-  if(cap&&d>0&&hr!=null&&hr>=S.cap)return;
+  if(cap&&d>0&&(capLatch||hr!=null&&hr>=S.cap))return;
   const nv=Math.min(S.vmax,sp+d);
-  if(Math.abs(nv-wk.base)>(rt.c?1.5:2.5))return;
+  if(Math.abs(nv-wk.base)>(rt.c?1.5:2.5)&&Math.abs(nv-wk.base)>=Math.abs(sp-wk.base))return;
   wk.lastTrim=now;setSpeed(nv,true);
 }
 const p10=()=>{const a=st.p10||[];return a.length?a.reduce((s,x)=>s+x[1],0)/a.length:null};
@@ -1226,6 +1243,7 @@ $('bStart').onclick=async()=>{keepAwake();if(!tm.cp){toast('ยังไม่�
 $('bPause').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('❚❚ Pause');if(await ensureCtl())cpWrite([0x08,0x02],'Pause')};
 $('bStop').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('■ STOP');st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
+$('sHys').value=S.hys;$('sHys').onchange=e=>{const n=parseFloat(e.target.value);if(n>=0&&n<=10){S.hys=n;save();render()}else e.target.value=S.hys};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
 $('wkDate').value=today();$('bWkLoad').onclick=loadPlan;
 $('sKey').value=KEY;$('sKey').onchange=e=>{KEY=e.target.value.trim();try{localStorage.setItem('tm-icu-key',KEY)}catch(x){}if(KEY)loadPlan()};
