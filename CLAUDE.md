@@ -1,0 +1,53 @@
+# Treadmill Control — notes for continuing development
+
+Read this first in a new chat. It holds the decisions and context from the chat that built the app.
+
+## What it is
+- One-file web app (`index.html`) that controls an FTMS treadmill over Web Bluetooth, reads a Stryd footpod (power + speed) and a Polar H10 (HR + RR for DFA α1), plays workouts from intervals.icu and uploads the run back.
+- Hosted on GitHub Pages: https://ninjaa009.github.io/treadmil/ — the user runs it in the **Bluefy** browser on **iPad (landscape)** and iPhone. Safari has no Web Bluetooth.
+- UI language: Thai. Keep technical terms (Power, HR, CP, Stryd, DFA α1) in English.
+
+## Workflow the user expects
+- Make changes in `draft.html` first and send screenshots; promote to `index.html` only when the user says so ("ตัวหลักเลย"). After promoting, `draft.html` = `index.html`.
+- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.10b`). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
+- Run the tests (below) before pushing, then commit and push to `main`.
+- The intervals.icu API key is stored only in the device's localStorage (`tm-icu-key`). Never put a key in the repo.
+
+## Athlete rules that shape the code
+- Run power targets are % of CP only, never hard-coded watts. Stryd CP = 255 W (setting `S.cp`).
+- Running zones follow Palladino (Stryd): Easy = 65–80 % CP (VT1 ≈ 75–80 %), domains 65 / 80 / 90 / 100 / 115 %.
+- HR cap 144 applies only to free running and easy steps (target top ≤ Easy upper + 1 %), never to VO₂max / threshold / strides, with 60 s grace after a hard step (`capOn()`).
+- DFA α1: 2-min window, box sizes 4–16, artifact filter (300–2000 ms, >20 % from the median of the last 5). VT1 = 0.75, VT2 = 0.5.
+
+## Architecture (all inside one `<script>{ … }</script>` block)
+- `S` settings → localStorage `tm-settings`. Calibration lives in `S.cal = {k, date, ts, pts:[{v: belt km/h, k: Stryd/belt}]}`; `kAt(v)` interpolates, `toTrue` / `toTm` convert.
+- `st` live sensor state (`st.t[id]` = last-data timestamps for stale detection), `tm` treadmill control (FTMS control point queue `cpWrite`, `ensureCtl`, `setSpeed`, `startBelt`, speed lock `enforceSpeed`).
+- Devices: `devs.cTm / cSt / cHr`; `setupTm / setupSt / setupHr` connect an already-picked device, `connectX` = picker + setup. `bindDrop` + `reconnect(id)` auto-reconnect with backoff; `sub()` binds a notification listener once per characteristic (prevents duplicate RR after reconnect). Remembered device ids in `tm-devs`, reconnected at load via `navigator.bluetooth.getDevices()` when available.
+- Plan player `wk`: `loadPlan` (intervals.icu events, `resolve=true`, offline copy in `tm-plan`), `pick`, `flat`, `stepTgt` (applies `wk.adj` %), `goStep`, `wkTick`, `renderWk`, `drawPlan`, auto mode (`applyAuto`, `autoTrim`, learned W-per-km/h `rt.c`, lead time `nextSpeedUp`). Position saved in `tm-wk` for reload resume.
+- Session `sess`: one point per second `{t, at, hr, a1, pw, pct, ss, sp, spd, dist, inc}`, laps `sess.laps` (one per plan step, pushed in `flashStart`), moving time `sess.mov`, power sums `sess.sw / sn`. Backup `tm-sess`, history in IndexedDB `treadmill/sessions`.
+- Upload: TCX (`buildTcx` with one `<Lap>` per step, `lapSegs`) → POST `/api/v1/athlete/0/activities`, then PUT `trainer:true`.
+- Summary: `analyze(rec)` → per-step table, time in zone, Pa:HR decoupling, `vtFit` (α1 paired with mean power/HR of its own 2-min window, linear fit, VT1 at α1 0.75) → `renderSummary`, `drawVt`.
+- Views: `view('run' | 'setup' | 'hist')`, sections tagged `data-v`. **Do not use `data-v` for anything else** (it hides elements). Checklist `renderCheck`, device warnings `renderWarn`, voice `say()` / `stepSpeech` / `cueTick`, screen lock `setLock`, hold-to-confirm on any `[data-hold]` button.
+- `sw.js`: network-first shell, cache-first fonts, never caches intervals.icu. Probably inactive inside Bluefy (WKWebView).
+
+## Design system ("lab instrument")
+- Tokens in `:root` (light) and `prefers-color-scheme: dark`. Cobalt `--acc` = target / current step only; red only for HR and STOP; grey ramp `--z0…--z5` for intensity in the plan chart and zone bars.
+- Fonts: Geist (tabular numerals, weight 300 for big readouts) + Anuphan for Thai.
+- Motion only answers an action: press-spring + ripple, countdown punch + draining ring, step wipe, value bump, edge flash on Start/STOP. Respect `prefers-reduced-motion`.
+- iPad landscape (≥900 px): two columns, Start/Pause/STOP bar fixed under the left column (`placeBar`), everything must fit 1180×820 without scrolling.
+
+## Tests (simulated hardware, fake clock)
+```
+pip install playwright && playwright install chromium
+python3 tests/run_test.py   # full iPad session: connect, drops + reconnect, stale HR, adjust, lock, 19-min ramp, summary, upload, hold-delete
+python3 tests/test2.py      # phone: reload resume, remembered devices, offline plan, multi-speed calibration
+python3 tests/test3.py      # manual-mode tap-to-set speed suggestion
+```
+`tests/sim.js` fakes the treadmill, Stryd, H10 (RR whitens with intensity so α1 falls), intervals.icu and speech. Screenshots go to `tests/out/` (git-ignored).
+
+## Not yet verified on real hardware
+- Auto-reconnect and `getDevices()` in Bluefy, Thai speech voice, service worker in Bluefy.
+
+## Backlog the user has seen
+- Built-in ramp-test workout for VT1, VT1 trend across sessions, auto screen lock when a plan starts.
+- HR cap hysteresis (re-accelerate only 3–5 bpm under the cap).
