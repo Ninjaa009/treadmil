@@ -9,7 +9,7 @@ Read this first in a new chat. It holds the decisions and context from the chat 
 
 ## Workflow the user expects
 - Make changes in `draft.html` first and send screenshots; promote to `index.html` only when the user says so ("ตัวหลักเลย"). After promoting, `draft.html` = `index.html`.
-- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.10b` in index, `v2026.12.22a` in draft). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
+- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.22b` in both). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
 - Run the tests (below) before pushing, then commit and push to `main`.
 - The intervals.icu API key is stored only in the device's localStorage (`tm-icu-key`). Never put a key in the repo.
 
@@ -46,7 +46,7 @@ python3 tests/test2.py      # phone: reload resume, remembered devices, offline 
 python3 tests/test3.py      # manual-mode tap-to-set speed suggestion
 python3 tests/test4.py      # HR cap hysteresis: slow over cap, hold between cap−hys and cap, speed up below
 ```
-`python3 tests/test5.py` (draft only until promoted): VO₂max on a synthetic athlete with a known value, set-up, backfill, shared log.
+`python3 tests/test5.py`: VO₂max on a synthetic athlete with a known value, set-up, backfill, shared log.
 
 Tests load `index.html`; set `TM_FILE=draft.html` to test the draft. `SIM.hrFix` pins HR. test2's reload check is occasionally flaky — rerun before suspecting a change.
 `tests/sim.js` fakes the treadmill, Stryd, H10 (RR whitens with intensity so α1 falls), intervals.icu and speech. Screenshots go to `tests/out/` (git-ignored).
