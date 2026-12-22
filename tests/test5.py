@@ -1,4 +1,4 @@
-# VO2max: estimate in the session summary, shared log, set-up and backfill from intervals.icu (synthetic athlete, true value 45)
+# VO2max: estimate in the session summary, shared log, automatic update from intervals.icu (synthetic athlete, true value 45)
 import json, os, re, math
 HERE=os.path.dirname(os.path.abspath(__file__))
 exec(open(os.path.join(HERE,'run_test.py')).read().split("log = []")[0])
@@ -24,8 +24,8 @@ A.append({'id':'spike','type':'Run','name':'strap spike','start_date':A[3]['star
 A.append({'id':'strava','source':'STRAVA','start_date_local':'2026-12-01T10:00:00'})
 W=[{'id':str(k),'restingHR':HR+(k%3)-1} for k in range(20)]
 MOCK="""{const real=window.fetch;window.__reads=[];window.fetch=(u,o)=>{u=String(u);const D=%s;const ok=x=>Promise.resolve(new Response(JSON.stringify(x),{status:200}));
- if(/intervals\\.icu/.test(u)&&(!o||!o.method||o.method==='GET')){const m=u.match(/activity\\/([^/]+)\\/streams/);if(m){window.__reads.push(m[1]);return ok(D.S[m[1]]||[])}if(/\\/wellness/.test(u))return ok(D.W);if(/\\/activities\\?oldest/.test(u))return ok(D.A)}
- return real(u,o)}}"""%json.dumps({'A':A,'S':S,'W':W})
+ if(/intervals\\.icu/.test(u)&&(!o||!o.method||o.method==='GET')){const m=u.match(/activity\\/([^/]+)\\/streams/);if(m){window.__reads.push(m[1]);return ok(D.S[m[1]]||[])}if(window.__net)return Promise.reject(new TypeError('Failed to fetch'));if(/athlete\\/0$/.test(u)){window.__reads.push('settings');return ok(window.__ath||D.J)}if(/\\/wellness/.test(u))return ok(D.W);if(/\\/activities\\?oldest/.test(u))return ok(D.A)}
+ return real(u,o)}}"""%json.dumps({'A':A,'S':S,'W':W,'J':{'icu_weight':KG,'sportSettings':[{'types':['Ride','VirtualRide'],'max_hr':HM},{'types':['Run'],'max_hr':HM},{'types':['Swim'],'max_hr':200}]}})
 easy={"id":778,"name":"Easy 20′","type":"Run","workout_doc":{"ftp":255,"steps":[{"duration":1500,"_power":{"start":178,"end":190},"text":"Easy 72%"}]}}
 with sync_playwright() as p:
     b=p.chromium.launch()
@@ -38,30 +38,40 @@ with sync_playwright() as p:
         P=lambda s:E("document.querySelector('#vo2p %s').textContent"%s)
         for k in ['cTm','cSt','cHr']: pg.click(f'#chk button[data-k={k}]');T(800)
         pg.click('#mAuto');pg.click('#bGoRun');T(300);pg.click('#bWkPlay');T(25*60*1000)
-        E("document.getElementById('bEnd').click()");T(1500)
+        # no network at first: nothing breaks, the reason is shown
+        E("window.__net=true");E("document.getElementById('bEnd').click()");T(1500)
         s=E("document.getElementById('sumBody').textContent")
-        check('VO₂max' in s and 'ยังไม่มีน้ำหนักตัว' in s,'summary says weight is missing before set-up')
-        check('ตั้งค่าและดึงประวัติ' in E("document.getElementById('vo2p').textContent"),'first use offers set-up')
-        pg.click('#vo2p [data-a=fill]')
-        for _ in range(60):
+        check('VO₂max' in s and 'ยังไม่มีน้ำหนักตัว' in s,'summary says weight is missing before the first update')
+        check('ต่อ intervals.icu ไม่ได้' in P('.vm'),'offline: says so and keeps what is stored')
+        # opening the page updates by itself; max HR missing for running -> highest rate really recorded
+        E("window.__net=false;window.__ath={icu_weight:%d,sportSettings:[{types:['Ride'],max_hr:%d}]}"%(KG,HM))
+        pg.click('.tabs [data-view=setup]');pg.clock.fast_forward(11*60*1000);pg.click('.tabs [data-view=hist]')
+        for _ in range(80):
             T(200)
-            if 'เพิ่ม' in P('.vm'): break
+            if 'อัปเดตแล้ว' in P('.vm'): break
         c=json.loads(E("localStorage.vo2_cfg"));print(P('.vm'),c)
-        check(c['run']==HM and c['rest']==HR and c['kg']==KG,'HRmax ignores the lone strap spike; resting HR and weight read')
-        check('เพิ่ม 16' in P('.vm') or 'เพิ่ม 17' in P('.vm'),'16 sessions added')
-        v=[float(x) for x in re.findall(r'(\d\d\.\d)±',P('.vs'))]
-        check(len(v)==2 and all(abs(x-45)<1.2 for x in v),f'bike and run within 1.2 of the true 45: {v}')
-        n=E("window.__reads.length");pg.click('#vo2p [data-a=fill]');T(1500)
-        check(E("window.__reads.length")-n<=1,'second fill does not read the same sessions again')
-        pg.click('.tabs [data-view=setup]');pg.click('.tabs [data-view=hist]');T(500)
+        check(c['run']==HM and c['rest']==HR and c['kg']==KG,'no button needed; HRmax falls back to recorded data without the lone strap spike')
+        check('เพิ่ม 16' in P('.vm'),'16 sessions added')
         check('"src":"tm"' in E("localStorage.vo2_log"),'the treadmill session is in the shared log')
+        v=[float(x) for x in re.findall(r'(\d\d\.\d)±',P('.vs'))]
+        check(len(v)==2 and abs(v[0]-45)<1.2 and v[1]>43,f'bike within 1.2 of the true 45, run includes the simulated session: {v}')
+        # within 10 minutes: no new requests; afterwards settings again but no recording is read twice
+        n=E("window.__reads.length");pg.click('.tabs [data-view=setup]');pg.click('.tabs [data-view=hist]');T(1500)
+        check(E("window.__reads.length")==n,'opening again within 10 min asks nothing')
+        pg.clock.fast_forward(11*60*1000);pg.click('.tabs [data-view=setup]');pg.click('.tabs [data-view=hist]');T(2500)
+        new=E("window.__reads.slice(%d)"%n);check(new.count('settings')==1 and len(new)<=2,f'later: settings plus nothing already read {new}')
+        # HRmax changed in intervals.icu arrives here
+        E("window.__ath=null");pg.click('#vo2p [data-a=fill]');T(2500)
         pg.click('#histList [data-a=sum]');T(600)
         s=E("document.getElementById('sumBody').textContent");check('แนวโน้มวิ่ง' in s,'summary shows the value and the trend')
         E("document.getElementById('sumCard').scrollIntoView()");T(600);pg.screenshot(path=f'{OUT}/v-{tag}-summary.png')
         E("document.getElementById('vo2Card').scrollIntoView()");T(300);pg.screenshot(path=f'{OUT}/v-{tag}-progress.png')
-        a=P('.vs b');pg.fill('#vo2p [data-c=run]','195',force=True) if E("document.querySelector('#vo2p details').open") else E("(()=>{const i=document.querySelector('#vo2p [data-c=run]');i.value='195';i.onchange()})()")
-        pg.keyboard.press('Tab');T(300)
+        E("(()=>{const i=document.querySelector('#vo2p [data-c=run]');i.value='195';i.onchange()})()");T(300)
         v2=[float(x) for x in re.findall(r'(\d\d\.\d)±',P('.vs'))];check(v2[1]>v[1]+1,f'a higher HRmax recalculates the whole history: run {v[1]} -> {v2[1]}')
+        E("document.querySelector('#vo2p [data-a=fill]').click()");T(2500)
+        check(json.loads(E("localStorage.vo2_cfg"))['run']==195,'a value typed here survives an update')
+        E("document.querySelector('#vo2p [data-a=icu]').click()");T(2500)
+        check(json.loads(E("localStorage.vo2_cfg"))['run']==HM and not E("!!document.querySelector('#vo2p [data-a=icu]')"),'back to the intervals.icu value')
         check(E("document.documentElement.scrollWidth<=innerWidth"),'no sideways scroll');check(not errs,f'no page errors {errs}')
         ctx.close()
     b.close()

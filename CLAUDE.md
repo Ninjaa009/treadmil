@@ -9,7 +9,7 @@ Read this first in a new chat. It holds the decisions and context from the chat 
 
 ## Workflow the user expects
 - Make changes in `draft.html` first and send screenshots; promote to `index.html` only when the user says so ("ตัวหลักเลย"). After promoting, `draft.html` = `index.html`.
-- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.22b` in both). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
+- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.22b` in index, `v2026.12.22c` in draft). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
 - Run the tests (below) before pushing, then commit and push to `main`.
 - The intervals.icu API key is stored only in the device's localStorage (`tm-icu-key`). Never put a key in the repo.
 
@@ -28,7 +28,7 @@ Read this first in a new chat. It holds the decisions and context from the chat 
 - Session `sess`: one point per second `{t, at, hr, a1, pw, pct, ss, sp, spd, dist, inc}`, laps `sess.laps` (one per plan step, pushed in `flashStart`), moving time `sess.mov`, power sums `sess.sw / sn`. Backup `tm-sess`, history in IndexedDB `treadmill/sessions`.
 - Upload: TCX (`buildTcx` with one `<Lap>` per step, `lapSegs`) → POST `/api/v1/athlete/0/activities`, then PUT `trainer:true`.
 - Summary: `analyze(rec)` → per-step table, time in zone, Pa:HR decoupling, `vtFit` (α1 paired with mean power/HR of its own 2-min window, linear fit, VT1 at α1 0.75) → `renderSummary`, `drawVt`.
-- VO₂max: `VO2` between the `>>> vo2.js` / `<<< vo2.js` markers is an exact copy of `vo2.js` in `Ninjaa009/Virtualride` — change it there first, then copy. The log (`vo2_log`) and HRmax / resting HR / weight (`vo2_cfg`) in localStorage are shared with Virtualride (same origin). Entries store 2-min blocks `[VO₂ cost, HR, minute]`, so changing HRmax recalculates all history. App side: `vo2Rec(rec)` (called from `renderSummary` and once over saved sessions), `renderVo2()` (card in ประวัติ, set-up and backfill from intervals.icu).
+- VO₂max: `VO2` between the `>>> vo2.js` / `<<< vo2.js` markers is an exact copy of `vo2.js` in `Ninjaa009/Virtualride` — change it there first, then copy. The log (`vo2_log`) and HRmax / resting HR / weight (`vo2_cfg`) in localStorage are shared with Virtualride (same origin). Entries store 2-min blocks `[VO₂ cost, HR, minute]`, so changing HRmax recalculates all history. App side: `vo2Rec(rec)` (called from `renderSummary` and once over saved sessions), `vo2Local()` (sessions saved on this device), `renderVo2()` (card in ประวัติ). Opening the card runs `VO2.sync` by itself (at most every 10 min, `vo2_sync`): HRmax / weight from the intervals.icu sport settings, resting HR = 1-year median of wellness (a watch change must not bend the curve), then only new sessions. Values typed in the app go to `vo2_cfg.own` and win until "กลับไปใช้ค่าจาก intervals.icu". Local session files are kept as a backup on purpose.
 - Views: `view('run' | 'setup' | 'hist')`, sections tagged `data-v`. **Do not use `data-v` for anything else** (it hides elements). Checklist `renderCheck`, device warnings `renderWarn`, voice `say()` / `stepSpeech` / `cueTick`, screen lock `setLock`, hold-to-confirm on any `[data-hold]` button.
 - `sw.js`: network-first shell, cache-first fonts, never caches intervals.icu. Probably inactive inside Bluefy (WKWebView).
 
@@ -46,7 +46,7 @@ python3 tests/test2.py      # phone: reload resume, remembered devices, offline 
 python3 tests/test3.py      # manual-mode tap-to-set speed suggestion
 python3 tests/test4.py      # HR cap hysteresis: slow over cap, hold between cap−hys and cap, speed up below
 ```
-`python3 tests/test5.py`: VO₂max on a synthetic athlete with a known value, set-up, backfill, shared log.
+`python3 tests/test5.py`: VO₂max on a synthetic athlete with a known value, automatic update, offline, own values, shared log (~4 min).
 
 Tests load `index.html`; set `TM_FILE=draft.html` to test the draft. `SIM.hrFix` pins HR. test2's reload check is occasionally flaky — rerun before suspecting a change.
 `tests/sim.js` fakes the treadmill, Stryd, H10 (RR whitens with intensity so α1 falls), intervals.icu and speech. Screenshots go to `tests/out/` (git-ignored).
