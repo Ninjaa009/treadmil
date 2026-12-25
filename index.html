@@ -294,7 +294,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 <div class="cdn" id="cdn" hidden role="status" aria-live="assertive"><div class="cdnum"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" class="trk"/><circle cx="32" cy="32" r="29" class="run" id="cdnRing" pathLength="100"/></svg><b id="cdnN">5</b></div><span id="cdnT"></span></div>
 
 <header class="top">
-  <h1>Treadmill <small>v2026.12.22b</small></h1>
+  <h1>Treadmill <small>v2026.12.25b</small></h1>
   <nav class="tabs" aria-label="หน้า"><button data-view="run">วิ่ง</button><button data-view="setup">เตรียม</button><button data-view="hist">ประวัติ</button></nav>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span><em></em></button>
@@ -474,13 +474,14 @@ function chip(id,on,name){const c=$(id);const was=c.classList.contains('on');c.c
 
 /* ---------- FTMS control point: one command at a time, wait for indication ---------- */
 let q=Promise.resolve(),pend=null;
-function cpWrite(bytes,label){
+function cpWrite(bytes,label,ep){
   q=q.then(()=>new Promise(res=>{
-    if(!tm.cp){res(false);return}
+    if(!tm.cp||(ep!=null&&ep!==halt.n)){res(false);return}   // ep: a speed asked for before the belt was stopped is dropped
     const t=setTimeout(()=>{pend=null;log(label+': ไม่มีการตอบกลับ');res(false)},3000);
     pend={op:bytes[0],done:ok=>{clearTimeout(t);pend=null;res(ok)}};
     const data=new Uint8Array(bytes);
     const w=tm.cp.writeValueWithResponse?tm.cp.writeValueWithResponse(data):tm.cp.writeValue(data);
+    if(pend)pend.sent=w;
     w.catch(e=>{clearTimeout(t);pend=null;log(label+' ล้มเหลว: '+e.message);res(false)});
   }));
   return q;
@@ -494,6 +495,36 @@ function onCp(e){
 async function ensureCtl(){if(!tm.ctl)tm.ctl=await cpWrite([0x00],'Request control');return tm.ctl}
 
 let spdT,incT;
+/* The belt stopped, or somebody slowed it at the console: forget the speed asked for, so nothing in the app speeds it up again.
+   Only a tap here (speed, Start, plan play) sends a speed afterwards. halt.n counts stops; whatever waited across one gives up. */
+const halt={n:0,moving:false,fall:0,prev:null,back:false,held:false};
+function beltHalt(why){
+  halt.n++;halt.fall=0;clearTimeout(spdT);st.tgt=null;st.tgtTrue=null;enf.n=0;enf.still=0;
+  if(calAll)calAll.stop=true;if(calRun)calRun.stop=true;
+  if(pend&&pend.op===0x02&&pend.sent){const p=pend;p.sent.then(()=>{if(pend===p)p.done(false)}).catch(()=>{})}   // do not wait 3 s for the answer to an old speed
+  if(wk.on&&S.wkMode==='auto'){wk.on=false;wk.base=null;wk.pre=null;halt.held=true;$('cdn').hidden=true;saveWk();renderWk();say('พักแผนไว้ กดเริ่มแผนเมื่อพร้อม')}
+  log(why+' — ล้างความเร็วเดิมแล้ว');render();
+}
+/* called with every speed the belt reports */
+function watchBelt(sp){
+  const back=halt.back,prev=halt.prev;halt.back=false;halt.prev=sp;
+  if(sp<0.3){if(halt.moving){halt.moving=false;beltHalt('ลู่หยุด')}halt.fall=0;return}
+  halt.moving=halt.moving||sp>0.5;
+  if(st.tgt==null){halt.fall=0;return}
+  if(back&&sp<st.tgt-0.6)return beltHalt('ความเร็วลู่เปลี่ยนระหว่างที่หลุด');
+  if(prev!=null){if(sp<prev-0.02)halt.fall++;else if(sp>prev+0.02)halt.fall=0}
+  if(halt.fall>=3&&sp<st.tgt-1&&Date.now()-enf.last>3000){beltHalt('ลู่ช้าลงเอง');toast('ลู่ช้าลงเอง — แอปหยุดคุมความเร็ว')}
+}
+/* stop or pause from the app: ask again if the belt does not confirm */
+async function stopBelt(kind,label){
+  beltHalt(label);const n=halt.n;
+  for(let i=0;i<3;i++){
+    if(await ensureCtl()&&await cpWrite([0x08,kind],label))return true;
+    if(!tm.cp||n!==halt.n&&!halt.moving)break;
+  }
+  if(!halt.moving)return true;
+  toast('✗ ลู่ไม่รับคำสั่งหยุด — ดึงกุญแจนิรภัย');say('ลู่ไม่รับคำสั่งหยุด ใช้กุญแจนิรภัย',true);return false;
+}
 /* calibration curve: ratio Stryd/belt measured at one or more belt speeds, linear between points, flat beyond */
 const kAt=v=>{const p=S.cal.pts||[];if(!p.length)return S.cal.k||1;if(v<=p[0].v)return p[0].k;const z=p[p.length-1];if(v>=z.v)return z.k;for(let i=1;i<p.length;i++)if(v<=p[i].v){const a=p[i-1],b=p[i];return a.k+(b.k-a.k)*(v-a.v)/(b.v-a.v)}return z.k};
 const toTrue=v=>v*kAt(v), toTm=vt=>{let v=vt/kAt(vt);v=vt/kAt(v);return vt/kAt(v)};
@@ -506,7 +537,7 @@ function setSpeed(v,raw){
   const inc=tm.spd.inc>0?tm.spd.inc:0.1;
   v=Math.min(tm.spd.max,Math.max(tm.spd.min,v));v=Math.round(Math.round(v/inc)*inc*100)/100;
   st.tgt=v;render();toast(`ความเร็ว → ${(st.tgtTrue??v).toFixed(1)} km/h`);clearTimeout(spdT);
-  enf.n=0;
+  enf.n=0;enf.last=Date.now();halt.fall=0;
   spdT=setTimeout(()=>sendSpeed(v),250);
 }
 function setInc(v){
@@ -518,7 +549,7 @@ function setInc(v){
 
 /* Speed lock: belts that run a 3 s start countdown ignore speed sent meanwhile, so re-send until the belt matches */
 const enf={n:0,last:0,prev:null,still:0};
-async function sendSpeed(v){if(!tm.cp||!(await ensureCtl()))return;enf.last=Date.now();const x=Math.round(v*100);const ok=await cpWrite([0x02,x&255,(x>>8)&255],'Set speed');toast(ok?`✓ ลู่รับความเร็ว ${v.toFixed(1)} km/h`:'✗ ลู่ไม่รับคำสั่งความเร็ว');return ok}
+async function sendSpeed(v){const ep=halt.n;if(!tm.cp||!(await ensureCtl())||ep!==halt.n)return;enf.last=Date.now();const x=Math.round(v*100);const ok=await cpWrite([0x02,x&255,(x>>8)&255],'Set speed',ep);if(ep!==halt.n)return false;toast(ok?`✓ ลู่รับความเร็ว ${v.toFixed(1)} km/h`:'✗ ลู่ไม่รับคำสั่งความเร็ว');return ok}
 function enforceSpeed(){
   const sp=st.speed;if(!tm.cp||st.tgt==null||sp==null)return;
   if(Math.abs(sp-st.tgt)<=0.15){enf.n=0;enf.still=0;enf.prev=sp;return}
@@ -529,10 +560,11 @@ function enforceSpeed(){
 async function startBelt(){
   if(!tm.cp||!(await ensureCtl()))return false;
   if((st.speed||0)>0.3)return true;
-  await cpWrite([0x07],'Start');log('สั่ง Start — รอลู่นับถอยหลัง');
-  for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,1000));if((st.speed||0)>0.3)break}
+  const ep=halt.n;
+  await cpWrite([0x07],'Start',ep);log('สั่ง Start — รอลู่นับถอยหลัง');
+  for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,1000));if(ep!==halt.n)return false;if((st.speed||0)>0.3)break}
   if(!((st.speed||0)>0.3)){log('ลู่ยังไม่เดิน — กด Start ที่เครื่องแล้วลองใหม่');return false}
-  await new Promise(r=>setTimeout(r,800));
+  await new Promise(r=>setTimeout(r,800));if(ep!==halt.n)return false;
   if(st.tgt!=null){enf.n=0;await sendSpeed(st.tgt)}
   return true;
 }
@@ -541,7 +573,7 @@ function onTD(e){
   st.t.cTm=Date.now();const v=e.target.value;if(v.byteLength<2)return;
   let o=0;const f=v.getUint16(0,true);o=2;
   const has=b=>(f>>b)&1,ok=n=>o+n<=v.byteLength;
-  if(!has(0)&&ok(2)){st.speed=v.getUint16(o,true)/100;o+=2}
+  if(!has(0)&&ok(2)){st.speed=v.getUint16(o,true)/100;o+=2;watchBelt(st.speed)}
   if(has(1)&&ok(2))o+=2;
   if(has(2)&&ok(3)){st.dist=v.getUint16(o,true)+(v.getUint8(o+2)<<16);o+=3}
   if(has(3)&&ok(4)){st.inc=v.getInt16(o,true)/10;o+=4}
@@ -554,10 +586,10 @@ function onTD(e){
 }
 function onStatus(e){
   const v=e.target.value,c=v.getUint8(0);
-  if(c===0x05&&v.byteLength>=3){const t=v.getUint16(1,true)/100;if(Math.abs(t-(st.tgt??-1))>0.05)st.tgtTrue=null;st.tgt=t;render()}
+  if(c===0x05&&v.byteLength>=3){const t=v.getUint16(1,true)/100;if(t<0.3||(st.tgt==null&&!halt.moving))return;if(Math.abs(t-(st.tgt??-1))>0.05)st.tgtTrue=null;st.tgt=t;render()}
   else if(c===0x06&&v.byteLength>=3){st.incT=v.getInt16(1,true)/10;render()}
-  else if(c===0x03)log('หยุดด้วยกุญแจนิรภัย');
-  else if(c===0x02)log(v.getUint8(1)===2?'ลู่วิ่ง Pause':'ลู่วิ่ง Stop');
+  else if(c===0x03){beltHalt('หยุดด้วยกุญแจนิรภัย');toast('หยุดด้วยกุญแจนิรภัย')}
+  else if(c===0x02)beltHalt(v.byteLength>1&&v.getUint8(1)===2?'ลู่วิ่ง Pause':'ลู่วิ่ง Stop');
   else if(c===0x04)log('ลู่วิ่งเริ่มเดิน');
   else if(c===0xff){tm.ctl=false;log('เสียสิทธิ์ควบคุม (กดปุ่มที่เครื่อง?) — จะขอใหม่อัตโนมัติ')}
 }
@@ -586,7 +618,7 @@ async function reconnect(id){
 }
 function remember(id,dev){try{const m=JSON.parse(localStorage.getItem('tm-devs')||'{}');m[id]=dev.id;localStorage.setItem('tm-devs',JSON.stringify(m))}catch(e){}}
 async function setupTm(dev){
-  devs.cTm=dev;bindDrop('cTm',dev,()=>{tm.cp=null;tm.ctl=false;st.speed=null});
+  devs.cTm=dev;bindDrop('cTm',dev,()=>{tm.cp=null;tm.ctl=false;st.speed=null;halt.back=true;halt.prev=null;halt.fall=0});
   const srv=await(await dev.gatt.connect()).getPrimaryService(FTMS);
   await sub(await srv.getCharacteristic(TD),onTD);
   try{const r=await(await srv.getCharacteristic(SR)).readValue();tm.spd={min:r.getUint16(0,true)/100,max:r.getUint16(2,true)/100,inc:r.getUint16(4,true)/100||0.1}}catch(e){}
@@ -831,7 +863,7 @@ setInterval(()=>{
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
   updCap(hr);
-  if(S.auto&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
+  if(S.auto&&!accRun&&st.tgt!=null&&sp>st.tgt-0.6&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed(st.tgt-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
   if(tickN%60===0&&sess.pts.length>=60)saveSession(false);
   render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
 },1000);
@@ -929,7 +961,7 @@ async function loadPlan(){
 }
 function pick(e){
   const doc=e.workout_doc,ftp=doc.ftp||S.cp;wk.ftp=ftp;$('upName').value='Treadmill · '+(e.name||'Run');
-  wk.steps=flat(doc.steps,ftp);wk.i=0;wk.on=false;wk.adj=0;wk.into=0;wk.name=e.name||'Workout';wk.id=String(e.id??e.name);wk.left=wk.steps[0]?(wk.steps[0].dur||wk.steps[0].dist):0;
+  wk.steps=flat(doc.steps,ftp);wk.i=0;wk.on=false;halt.held=false;wk.adj=0;wk.into=0;wk.name=e.name||'Workout';wk.id=String(e.id??e.name);wk.left=wk.steps[0]?(wk.steps[0].dur||wk.steps[0].dist):0;
   $('wkSteps').innerHTML=wk.steps.map(s=>{const t=stepTgt(s,0);return`<li>${stepLen(s)} · ${t?esc(t.txt):'ไม่มีเป้า'} · ${esc(s.text)}</li>`}).join('');
   $('wkPlayer').hidden=false;$('curBox').hidden=false;$('bWkPlay').textContent='▶ เริ่ม';
   wkMsg(`${e.name||'Workout'} · ${wk.steps.length} ช่วง · threshold ${ftp} W`);renderWk();
@@ -986,6 +1018,7 @@ function pcalText(){
 function applyAuto(){
   wk.stepT=0;wk.lastTrim=Date.now();wk.base=null;
   const s=wk.steps[wk.i];if(!s)return;
+  if(!((st.speed||0)>0.3)){wk.on=false;halt.held=true;renderWk();return toast('ลู่ยังไม่เดิน — กด ▶ เริ่ม ที่แผน')}
   const t=stepTgt(s,0);if(!t||t.lo==null)return;
   wk.base=speedFor((t.lo+t.hi)/2);const cur=st.tgt??st.speed;
   if(capHold()&&cur!=null&&cur>0.5&&wk.base>cur){log(`Auto: ${s.text} — HR ยังสูง คง ${cur.toFixed(1)} km/h (เป้า ${wk.base.toFixed(1)})`);return}
@@ -995,6 +1028,7 @@ function autoTrim(){
   if(S.wkMode!=='auto'||wk.base==null||wk.pre===wk.i+1)return;
   wk.stepT=(wk.stepT||0)+1;
   const s=wk.steps[wk.i],sp=st.tgt??st.speed;if(!s||sp==null)return;
+  if(st.tgt!=null&&(st.speed||0)<st.tgt-0.6)return;           // still speeding up, or the belt is being stopped
   const hr=st.hr??(S.tmhr?st.tmHr:null),now=Date.now();
   const cap=capOn();
   if(cap&&hr!=null&&hr>S.cap&&now-wk.lastTrim>=15000){wk.lastTrim=now;setSpeed(sp-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดความเร็ว`);return}
@@ -1079,17 +1113,17 @@ function accText(){$('accNow').textContent=S.acc?`อัตราเร่งล
 let accRun=false;
 async function accTest(){
   if(accRun)return;
-  const v0=st.tgt??st.speed;
+  const v0=st.tgt??st.speed,ep=halt.n;
   if(!tm.cp)return toast('ต่อลู่วิ่งก่อน');
   if(!(st.speed>=6))return toast('ให้ลู่เดินที่ ≥ 6 km/h ก่อน');
   const v1=Math.min(v0+2,S.vmax,tm.spd.max);if(v1-v0<1)return toast('ความเร็วตอนนี้ใกล้เพดานแล้ว');
   accRun=true;$('bAcc').disabled=true;
-  const meas=async(target,label)=>{const t0=Date.now(),from=st.speed;await sendSpeed(target);st.tgt=target;
-    while(Date.now()-t0<25000){$('accNow').textContent=`${label}: ${st.speed.toFixed(1)} → ${target.toFixed(1)} km/h`;if(Math.abs(st.speed-target)<=0.15)return Math.abs(target-from)/((Date.now()-t0)/1000);await sleep(200)}
+  const meas=async(target,label)=>{const t0=Date.now(),from=st.speed;await sendSpeed(target);if(ep!==halt.n)return null;st.tgt=target;
+    while(ep===halt.n&&Date.now()-t0<25000){$('accNow').textContent=`${label}: ${st.speed.toFixed(1)} → ${target.toFixed(1)} km/h`;if(Math.abs(st.speed-target)<=0.15)return Math.abs(target-from)/((Date.now()-t0)/1000);await sleep(200)}
     return null};
   try{
     toast(`ทดสอบ: เร่งเป็น ${v1.toFixed(1)} km/h`);
-    const up=await meas(v1,'เร่งขึ้น');await sleep(3000);
+    const up=await meas(v1,'เร่งขึ้น');await sleep(3000);if(ep!==halt.n){$('accNow').textContent='ลู่หยุด — ยกเลิกการทดสอบ';return}
     toast(`ทดสอบ: ลดกลับ ${v0.toFixed(1)} km/h`);
     const down=await meas(v0,'ลดลง');
     if(!up||!down){$('accNow').textContent='ลู่ไม่ถึงความเร็วเป้าใน 25 วิ — ลองใหม่';return}
@@ -1244,8 +1278,8 @@ document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>setInc(b.dataset.
 $('spdPre').innerHTML=[6,7,8,9,10,11,12].map(v=>`<button data-p="${v}">${v.toFixed(1)}</button>`).join('');
 $('spdPre').querySelectorAll('button').forEach(b=>b.onclick=()=>setSpeed(parseFloat(b.dataset.p)));
 $('bStart').onclick=async()=>{keepAwake();if(!tm.cp){toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return log('ยังไม่ได้เชื่อมต่อลู่วิ่ง')}toast('▶ Start — รอลู่นับถอยหลัง');startBelt()};
-$('bPause').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('❚❚ Pause');if(await ensureCtl())cpWrite([0x08,0x02],'Pause')};
-$('bStop').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('■ STOP');st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
+$('bPause').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('❚❚ Pause');stopBelt(0x02,'Pause')};
+$('bStop').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('■ STOP');stopBelt(0x01,'Stop')};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sHys').value=S.hys;$('sHys').onchange=e=>{const n=parseFloat(e.target.value);if(n>=0&&n<=10){S.hys=n;save();render()}else e.target.value=S.hys};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
@@ -1261,7 +1295,7 @@ $('bWkPlay').onclick=async()=>{
     if(!(await startBelt()))return;
     wk.on=true;applyAuto();
   }else{wk.on=!wk.on;if(wk.on&&tm.cp&&!((st.speed||0)>0.5)){toast('สั่งลู่เริ่ม — รอนับถอยหลัง');startBelt()}}
-  if(wk.on){flashStart();toast('▶ เริ่มแผน')}else{$('cdn').hidden=true;toast('❚❚ หยุดแผน')}
+  if(wk.on){halt.held=false;flashStart();toast('▶ เริ่มแผน')}else{$('cdn').hidden=true;toast('❚❚ หยุดแผน')}
   keepAwake();renderWk()};
 $('mManual').onclick=()=>{S.wkMode='manual';save();wk.base=null;pcalText();toast('โหมด: ปรับความเร็วเอง')};
 $('mAuto').onclick=()=>{S.wkMode='auto';save();pcalText();toast('โหมด: อัตโนมัติ');if(wk.on)applyAuto()};
@@ -1389,6 +1423,7 @@ $('wkHint').addEventListener('click',()=>{const v=parseFloat($('wkHint').dataset
 /* ---------- device health: stale data and reconnect status ---------- */
 function renderWarn(){
   const now=Date.now(),msgs=[];
+  if(halt.held&&!wk.on&&wk.steps[wk.i])msgs.push('พักแผนไว้เพราะลู่หยุดหรือช้าลง — กด ▶ เริ่ม ที่แผนเพื่อวิ่งต่อ');
   for(const id of ['cTm','cSt','cHr']){
     const d=devs[id],c=$(id),em=c.querySelector('em');
     if(!d){c.classList.remove('stale','recon');em.textContent='';continue}
@@ -1514,24 +1549,40 @@ const VO2=(()=>{
   /* fill from intervals.icu. get(path) returns parsed JSON for https://intervals.icu/api/v1/<path>. The key stays with the caller. */
   const kind=t=>/ride|cycl/i.test(t||'')?'bike':/run/i.test(t||'')?'run':null;
   const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-  async function setup(get){                    // HRmax and resting HR from what was really recorded in the last 15 months
-    const now=new Date(),old=new Date(now-456*864e5),got={};
-    const A=await get(`athlete/0/activities?oldest=${ymd(old)}&newest=${ymd(now)}`);
-    for(const s of ['bike','run']){const m=A.filter(a=>kind(a.type)===s&&a.max_heartrate>100&&a.max_heartrate<215&&(a.moving_time||0)>=600).map(a=>a.max_heartrate).sort((a,b)=>b-a);
-      /* one lone spike is usually the strap, so the top value needs company within 4 bpm */
-      const i=m.findIndex((x,k)=>k+1<m.length&&x-m[k+1]<=4);if(i>=0)got[s]=m[i]}
-    try{const W=await get(`athlete/0/wellness?oldest=${ymd(new Date(now-120*864e5))}&newest=${ymd(now)}`),r=W.map(x=>x.restingHR).filter(x=>x>25&&x<100).sort((a,b)=>a-b);if(r.length)got.rest=r[r.length>>1]}catch(e){}
-    const w=A.map(a=>a.icu_weight).find(x=>x>30);if(w)got.kg=+(+w).toFixed(1);
-    return{got,A}}
-  async function backfill(get,o){                // o = {days, kg, A, step(done,total,text), stop()}
-    const now=new Date(),have=new Set(list().map(e=>e.id)),A=o.A||await get(`athlete/0/activities?oldest=${ymd(new Date(now-o.days*864e5))}&newest=${ymd(now)}`);
+  /* HRmax and weight come from the intervals.icu sport settings, resting HR is the median of a year of wellness.
+     The median is on purpose: a new watch can move resting HR by 15 bpm overnight, and that must not bend the whole curve. */
+  async function remote(get){
+    const now=new Date(),got={},j=await get('athlete/0')||{};
+    for(const s of ['bike','run']){const x=(j.sportSettings||[]).find(x=>(x.types||[]).some(t=>kind(t)===s));if(x&&x.max_hr>=130&&x.max_hr<=220)got[s]=x.max_hr}
+    const w=j.icu_weight||j.weight;if(w>30)got.kg=+(+w).toFixed(1);
+    try{const W=await get(`athlete/0/wellness?oldest=${ymd(new Date(now-365*864e5))}&newest=${ymd(now)}`),r=W.map(x=>x.restingHR).filter(x=>x>25&&x<100).sort((a,b)=>a-b);if(r.length)got.rest=r[r.length>>1]}catch(e){}
+    if(!got.bike||!got.run||!got.kg){              // not set there: the highest rate really recorded in the last 15 months
+      const A=await get(`athlete/0/activities?oldest=${ymd(new Date(now-456*864e5))}&newest=${ymd(now)}`);
+      for(const s of ['bike','run']){if(got[s])continue;const m=A.filter(a=>kind(a.type)===s&&a.max_heartrate>100&&a.max_heartrate<215&&(a.moving_time||0)>=600).map(a=>a.max_heartrate).sort((a,b)=>b-a);
+        /* one lone spike is usually the strap, so the top value needs company within 4 bpm */
+        const i=m.findIndex((x,k)=>k+1<m.length&&x-m[k+1]<=4);if(i>=0)got[s]=m[i]}
+      const q=A.map(a=>a.icu_weight).find(x=>x>30);if(!got.kg&&q)got.kg=+(+q).toFixed(1)}
+    return got}
+  /* values typed in the app are marked as own and win until the person goes back to intervals.icu */
+  function own(o){const c=cfg();return setCfg(Object.assign({},o,{own:Object.assign({},c.own,...Object.keys(o).map(k=>({[k]:true})))}))}
+  /* one update: settings, then only what is new since the last one. o = {days, kg(), local(), step, stop} */
+  const SYNC='vo2_sync',sync0=()=>rd(SYNC,{at:0,from:null}),covers=(m,days)=>m.from!=null&&m.from<=Date.now()-days*864e5+2*864e5;
+  async function sync(get,o){
+    const got=await remote(get),c=cfg(),n={};for(const k in got)if(!(c.own&&c.own[k]))n[k]=got[k];if(!n.kg&&!c.kg)n.kg=o.kg();setCfg(n);
+    if(o.local)await o.local();
+    const now=Date.now(),m=sync0(),cov=covers(m,o.days),start=now-o.days*864e5,since=cov?Math.max(start,m.at-14*864e5):start;   // two weeks back catches late uploads
+    const r=await backfill(get,Object.assign({},o,{days:(now-since)/864e5,kg:cfg().kg}));
+    if(!(o.stop&&o.stop())&&!r.bad)wr(SYNC,{at:now,from:cov?m.from:start});
+    return r}
+  async function backfill(get,o){                // o = {days, kg, step(done,total,text), stop()}
+    const now=new Date(),have=new Set(list().map(e=>e.id)),A=await get(`athlete/0/activities?oldest=${ymd(new Date(now-o.days*864e5))}&newest=${ymd(now)}`);
     const from=now-o.days*864e5,seen=rd('vo2_skip',{x:[]}).x,sk=new Set(seen);
     const todo=A.filter(a=>kind(a.type)&&a.average_heartrate>0&&(a.moving_time||0)>=900&&+new Date(a.start_date||a.start_date_local)>=from&&!have.has(a.id)&&!sk.has(a.id)&&(kind(a.type)==='run'||a.icu_average_watts>0||a.icu_weighted_avg_watts>0));
     let n=0,ok=0,bad=0;
     for(const a of todo){if(o.stop&&o.stop())break;if(o.step)o.step(n,todo.length,a.name||'');n++;
       const at=+new Date(a.start_date||a.start_date_local);if(list().some(x=>over(x,{sport:kind(a.type),at,dur:(a.elapsed_time||a.moving_time)*1000})))continue;   // same session from another device
       try{const S=await get(`activity/${encodeURIComponent(a.id)}/streams.json?types=time,watts,heartrate,velocity_smooth,grade_smooth`),g=k=>{const s=S.find(x=>x.type===k);return s&&s.data};
-        const t=g('time'),hr=g('heartrate');if(!t||!hr){sk.add(a.id);continue}
+        const t=g('time'),hr=g('heartrate');if(!t||!hr){if(Date.now()-at>2*864e5)sk.add(a.id);continue}
         const s=kind(a.type),gr=g('grade_smooth'),r=session({t,hr,w:g('watts'),v:s==='run'?g('velocity_smooth'):null,g:gr&&gr.map(x=>(x||0)/100)},{id:a.id,sport:s,at,kg:a.icu_weight>30?+(+a.icu_weight).toFixed(1):o.kg,src:'icu',name:a.name});
         if(r.e){add(r.e);ok++}else sk.add(a.id)}
       catch(e){bad++;if(bad>=3&&!ok)throw e}}
@@ -1562,7 +1613,8 @@ const VO2=(()=>{
     return`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="แนวโน้ม VO2max">${s}</svg>`}
 
   /* ---------- panel shared by both apps ----------
-     o = {get, kg(), pal(), nokey: text or null (function), days, changed()} */
+     o = {get, kg(), pal(), nokey(): text or null, local(): add sessions saved on this device}.
+     Opening the panel updates it from intervals.icu by itself, at most every 10 minutes; what is stored here shows at once */
   const CSS=`.vo2{display:grid;gap:12px;--vl:var(--line,var(--ln));--vd:var(--dim2,var(--mu,var(--dim)))}
 .vo2 .vs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--vl);border:1px solid var(--vl);border-radius:8px;overflow:hidden}
 .vo2 .vs>div{background:var(--panel,var(--p));padding:10px 12px;display:grid;gap:2px;align-content:start}
@@ -1583,7 +1635,8 @@ const VO2=(()=>{
   function panel(root,o){
     if(!document.getElementById('vo2css')){const e=document.createElement('style');e.id='vo2css';e.textContent=CSS;document.head.append(e)}
     const ui=root._v||(root._v={days:180,busy:false,msg:'',warn:false,open:{}}),c=cfg(),L=list();
-    const need=!ready('bike',c)&&!ready('run',c),nk=o.nokey&&o.nokey(),fmtD=t=>new Date(t).toLocaleDateString('th-TH',{day:'numeric',month:'short'});
+    const need=!ready('bike',c)&&!ready('run',c),nk=o.nokey&&o.nokey(),fmtD=t=>new Date(t).toLocaleDateString('th-TH',{day:'numeric',month:'short'}),m0=sync0(),mine=Object.keys(c.own||{}).length>0;
+    const when=t=>{const d=new Date(t),h=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');return d.toDateString()===new Date().toDateString()?h:fmtD(t)+' '+h};
     const stat=s=>{const T=trend(s,c,L),z=T[T.length-1];return`<div><small>${NAME[s]}</small><b>${z?z.v.toFixed(1):'–'}<i>${z?'±'+(1.64*z.sd).toFixed(1):''}</i></b><small>${z?chgText(T):ready(s,c)?'ยังไม่มีเซสชันที่ประเมินได้':'ยังไม่ได้ตั้ง HRmax'}</small></div>`};
     const hot=['bike','run'].map(s=>{const m=Math.max(0,...L.filter(e=>e.sport===s&&e.at>Date.now()-90*864e5).map(e=>e.hm||0));return c[s]&&m>c[s]+1?{s,m}:null}).filter(Boolean);
     const rows=L.map(e=>({e,r:value(e,c)})).filter(x=>x.r.v!=null).slice(-10).reverse();
@@ -1592,12 +1645,13 @@ const VO2=(()=>{
     root.innerHTML=`<div class="vs">${stat('bike')}${stat('run')}</div><p>ml/kg/min · ค่าประมาณจาก HR เทียบกับ Power</p>
       <div class="vc"></div>
       <div class="vr">${[[90,'3 เดือน'],[180,'6 เดือน'],[365,'1 ปี']].map(([d,t])=>`<button type="button" data-d="${d}" aria-pressed="${ui.days===d}">${t}</button>`).join('')}
-        <button type="button" data-a="fill">${ui.busy?'หยุด':need?'ตั้งค่าและดึงประวัติ':'ดึงประวัติจาก intervals.icu'}</button></div>
-      <p class="vm${ui.warn?' vw':''}" role="status">${esc(ui.msg||(nk&&need?nk:need?'ครั้งแรก: แอปจะหา HRmax ที่เคยทำได้จริงกับ HR พัก จาก intervals.icu แล้วคำนวณย้อนหลังให้':''))}</p>
+        <button type="button" data-a="fill">${ui.busy?'หยุด':'อัปเดตจาก intervals.icu'}</button></div>
+      <p class="vm${ui.warn?' vw':''}" role="status">${esc(ui.msg||nk||(m0.at?'อัปเดตล่าสุด '+when(m0.at):''))}</p>
       ${hot.map(h=>`<div class="vr"><p class="vw">HR ${NAME[h.s]}เคยขึ้นถึง ${h.m} สูงกว่า HRmax ที่ตั้งไว้ (${c[h.s]})</p><button type="button" data-h="${h.s}" data-m="${h.m}">ใช้ ${h.m}</button></div>`).join('')}
       <details data-k="set" ${need||ui.open.set?'open':''}><summary>HRmax · HR พัก · น้ำหนัก</summary>
         <div class="vf fl">${[['bike','HRmax ปั่น'],['run','HRmax วิ่ง'],['rest','HR พัก'],['kg','น้ำหนัก (kg)']].map(([k,t])=>`<label>${t}<input type="number" inputmode="decimal" data-c="${k}" value="${c[k]??''}"></label>`).join('')}</div>
-        <div class="vr"><button type="button" data-a="find">หาจากประวัติ intervals.icu</button></div>
+        ${mine?'<div class="vr"><button type="button" data-a="icu">กลับไปใช้ค่าจาก intervals.icu</button></div>':''}
+        <p>${mine?'มีค่าที่แก้เองในเครื่องนี้ เครื่องอื่นจะไม่เห็นค่านี้':'อ่านจาก intervals.icu แก้ที่นั่นแล้วทุกเครื่องได้ค่าเดียวกัน'} · HR พักใช้ค่ากลางของ 1 ปี</p>
         <p>HRmax ผิด 5 bpm ทำให้ทั้งเส้นเลื่อนราว 1–2 หน่วย แต่รูปแนวโน้มแทบไม่เปลี่ยน · แก้แล้วคำนวณย้อนหลังใหม่ทั้งหมด · น้ำหนักใหม่ใช้กับเซสชันถัดไป</p></details>
       ${rows.length?`<details data-k="rows" ${ui.open.rows?'open':''}><summary>เซสชันล่าสุด</summary><div class="vtb"><table><tr><th>วันที่</th><th>VO₂max</th><th>ความมั่นใจ</th><th>%HRR</th><th>ช่วงที่ใช้</th></tr>${rows.map(({e,r})=>`<tr><td>${fmtD(e.at)} · ${NAME[e.sport]}</td><td>${r.v.toFixed(1)}</td><td>${r.q}</td><td>${Math.round(r.f*100)}</td><td>${r.n*2} นาที</td></tr>`).join('')}</table></div></details>`:''}
       <details data-k="how" ${ui.open.how?'open':''}><summary>ค่านี้คิดอย่างไร</summary><p>ตัดเซสชันเป็นช่วงละ 2 นาที ใช้เฉพาะช่วงที่กำลังนิ่งและ HR ไม่ได้ค้างจากช่วงหนัก แปลง Power เป็นออกซิเจนที่ใช้ แล้วต่อไปถึง HRmax จุดคือค่าของแต่ละเซสชัน เส้นคือแนวโน้ม แถบคือช่วงความไม่แน่นอน 90%</p><p>ไม่ใช่ค่าจากห้องแล็บ ตัวเลขอาจเพี้ยนได้หลายหน่วย ความร้อน การนอน และคาเฟอีนทำให้แต่ละวันแกว่ง ให้ดูทิศทางของเส้นมากกว่าจุดเดียว</p></details>`;
@@ -1606,26 +1660,28 @@ const VO2=(()=>{
     const again=()=>panel(root,o),say=(t,w)=>{ui.msg=t;ui.warn=!!w;const m=root.querySelector('.vm');if(m){m.textContent=t;m.classList.toggle('vw',!!w)}};
     root.querySelectorAll('details').forEach(d=>d.ontoggle=()=>{ui.open[d.dataset.k]=d.open});
     root.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{ui.days=+b.dataset.d;again()});
-    root.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{setCfg({[b.dataset.h]:+b.dataset.m});again()});
+    root.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{own({[b.dataset.h]:+b.dataset.m});ui.open.set=true;again()});
     root.querySelectorAll('[data-c]').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value),k=i.dataset.c,lim={bike:[130,220],run:[130,220],rest:[25,100],kg:[30,200]}[k];
-      if(v>=lim[0]&&v<=lim[1])setCfg({[k]:v});ui.open.set=true;ui.msg='';if(o.changed)o.changed(k,v);again()});
-    const run=async(all)=>{
-      if(ui.busy){ui.stop=true;return}if(nk){say(nk,true);return}
-      ui.busy=true;ui.stop=false;ui.msg='กำลังอ่านรายการกิจกรรม…';ui.warn=false;again();
-      try{let A=null;const c0=cfg();
-        if(all||!ready('bike',c0)||!ready('run',c0)||!c0.kg){const S=await setup(o.get),n={};A=S.A;for(const k in S.got)if(all||c0[k]==null)n[k]=S.got[k];if(!n.kg&&!c0.kg)n.kg=o.kg();setCfg(n);if(o.changed&&n.kg)o.changed('kg',n.kg)}
-        if(all){const q=cfg();ui.msg=`HRmax ปั่น ${q.bike??'–'} · วิ่ง ${q.run??'–'} · HR พัก ${q.rest??'–'}`;ui.open.set=true}
-        else{const r=await backfill(o.get,{days:ui.days,kg:cfg().kg||o.kg(),A,stop:()=>ui.stop,step:(i,n,t)=>{say(`${i}/${n} ${t}`)}});
-          ui.msg=(ui.stop?'หยุดแล้ว · ':'')+(r.ok?`เพิ่ม ${r.ok} เซสชัน`:'ไม่มีเซสชันใหม่ที่ประเมินได้')+(r.bad?` · อ่านไม่ได้ ${r.bad}`:'')}
-      }catch(e){ui.msg='ดึงไม่ได้: '+(e&&e.message||e);ui.warn=true}
-      ui.busy=false;panel(root,o)};
-    root.querySelector('[data-a=fill]').onclick=()=>run(false);root.querySelector('[data-a=find]').onclick=()=>run(true)}
+      if(v>=lim[0]&&v<=lim[1])own({[k]:v});ui.open.set=true;ui.msg='';again()});
+    const typing=()=>{const a=document.activeElement;return a&&a.tagName==='INPUT'&&root.contains(a)?a:null};
+    const run=async auto=>{
+      if(ui.busy){if(!auto)ui.stop=true;return}if(nk){if(!auto)say(nk,true);return}
+      ui.busy=true;ui.stop=false;ui.tried=Date.now();ui.triedDays=ui.days;root.querySelector('[data-a=fill]').textContent='หยุด';say('กำลังอัปเดตจาก intervals.icu…');
+      try{const r=await sync(o.get,{days:ui.days,kg:o.kg,local:o.local,stop:()=>ui.stop,step:(i,n,t)=>{if(n)say(`กำลังอ่าน ${Math.min(i+1,n)}/${n} ${t}`)}});
+        ui.msg=(ui.stop?'หยุดแล้ว':'อัปเดตแล้ว '+when(Date.now()))+(r.ok?` · เพิ่ม ${r.ok} เซสชัน`:'')+(r.bad?` · อ่านไม่ได้ ${r.bad}`:'');ui.warn=!!r.bad
+      }catch(e){const t=e&&e.message||String(e),net=(typeof navigator!=='undefined'&&navigator.onLine===false)||/fetch|load failed|network|เชื่อมต่อ/i.test(t);
+        ui.msg=net?'ต่อ intervals.icu ไม่ได้ · แสดงข้อมูลที่เก็บไว้ในเครื่อง':'อัปเดตไม่ได้: '+t;ui.warn=!net||!auto}
+      ui.busy=false;const a=typing();if(a){say(ui.msg,ui.warn);a.addEventListener('blur',()=>setTimeout(()=>panel(root,o),0),{once:true})}else panel(root,o)};
+    root.querySelector('[data-a=fill]').onclick=()=>run(false);
+    const back=root.querySelector('[data-a=icu]');if(back)back.onclick=()=>{setCfg({own:{}});ui.open.set=true;if(ui.busy)again();else run(false)};
+    const now=Date.now(),cov=covers(m0,ui.days);
+    if(!nk&&!ui.busy&&(now-m0.at>6e5||!cov)&&(now-(ui.tried||0)>6e5||(!cov&&ui.days>(ui.triedDays||0))))run(true)}
   /* one line for a session summary */
   function line(e){const r=value(e);if(r.v==null)return{v:'–',t:r.why};const T=trend(e.sport),i=T.findIndex(p=>p.e.id===e.id),p=T[i];
     return{v:r.v.toFixed(1),t:`${p?`แนวโน้ม${NAME[e.sport]} ${p.v.toFixed(1)} ±${(1.64*p.sd).toFixed(1)} · `:''}ความมั่นใจ${r.q} · ใช้ ${r.n*2} นาทีที่กำลังนิ่ง ที่ ${Math.round(r.f*100)}% HRR`}}
   const csv=()=>{const o=['date,sport,vo2max_session,vo2max_trend,trend_sd,confidence,name'];for(const s of ['bike','run'])trend(s).forEach(p=>o.push([new Date(p.at).toISOString(),s,p.raw.toFixed(2),p.v.toFixed(2),p.sd.toFixed(2),{สูง:'high',กลาง:'medium',ต่ำ:'low'}[p.q],'"'+(p.e.name||'').replace(/"/g,'""')+'"'].join(',')));return o.join('\n')};
 
-  return{panel,line,csv,cfg,setCfg,ready,blocks,value,list,add,remove,session,trend,change,setup,backfill,chart,cost,kind}})();
+  return{panel,line,csv,cfg,setCfg,ready,blocks,value,list,add,remove,session,trend,change,remote,own,sync,backfill,chart,cost,kind}})();
 /* <<< vo2.js */
 
 /* ---------- session summary: per-step table, time in zone, decoupling, VT1/VT2 from DFA α1 ---------- */
@@ -1660,9 +1716,12 @@ function vo2Rec(rec){const p=rec.pts.filter(x=>x.at),x=VO2.session({treadmill:tr
     {id:'tm'+rec.id,sport:'run',at:p[0].at,kg:VO2.cfg().kg,src:'tm',name:rec.name});
   if(x.e)VO2.add(x.e);return x}
 let vo2Seen=false;
+async function vo2Local(){                        // sessions saved on this device, once per visit and only when the weight is known
+  if(vo2Seen||!VO2.cfg().kg)return;vo2Seen=true;
+  try{const have=new Set(VO2.list().map(e=>e.id));for(const r of (await dbAll())||[])if(!have.has('tm'+r.id)&&r.dur>=900)try{vo2Rec(r)}catch(e){}}catch(e){}}
 async function renderVo2(){
-  if(!vo2Seen&&VO2.cfg().kg){vo2Seen=true;try{const have=new Set(VO2.list().map(e=>e.id));for(const r of (await dbAll())||[])if(!have.has('tm'+r.id)&&r.dur>=900)try{vo2Rec(r)}catch(e){}}catch(e){}}
-  VO2.panel($('vo2p'),{kg:()=>null,nokey:()=>KEY?null:'ใส่ intervals.icu API key ในหน้าเตรียมก่อน จึงจะดึงประวัติได้',
+  await vo2Local();
+  VO2.panel($('vo2p'),{kg:()=>null,local:vo2Local,nokey:()=>KEY?null:'ใส่ intervals.icu API key ในหน้าเตรียมก่อน จึงจะดึงประวัติได้',
     get:async p=>{let q;try{q=await fetch('https://intervals.icu/api/v1/'+p,{headers:{Authorization:'Basic '+btoa('API_KEY:'+KEY)}})}catch(e){throw Error('เชื่อมต่อ intervals.icu ไม่ได้')}
       if(q.status===401||q.status===403)throw Error('API key ไม่ถูกต้อง');if(!q.ok)throw Error('HTTP '+q.status);return q.json()},
     pal:()=>{const P=pal();return{ink:P.ink,dim:P.dim,line:P.line,run:P.ink,bike:P.a1}}})}
