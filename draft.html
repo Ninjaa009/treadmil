@@ -294,7 +294,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 <div class="cdn" id="cdn" hidden role="status" aria-live="assertive"><div class="cdnum"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" class="trk"/><circle cx="32" cy="32" r="29" class="run" id="cdnRing" pathLength="100"/></svg><b id="cdnN">5</b></div><span id="cdnT"></span></div>
 
 <header class="top">
-  <h1>Treadmill <small>v2026.12.22c</small></h1>
+  <h1>Treadmill <small>v2026.12.25a</small></h1>
   <nav class="tabs" aria-label="หน้า"><button data-view="run">วิ่ง</button><button data-view="setup">เตรียม</button><button data-view="hist">ประวัติ</button></nav>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span><em></em></button>
@@ -474,13 +474,14 @@ function chip(id,on,name){const c=$(id);const was=c.classList.contains('on');c.c
 
 /* ---------- FTMS control point: one command at a time, wait for indication ---------- */
 let q=Promise.resolve(),pend=null;
-function cpWrite(bytes,label){
+function cpWrite(bytes,label,ep){
   q=q.then(()=>new Promise(res=>{
-    if(!tm.cp){res(false);return}
+    if(!tm.cp||(ep!=null&&ep!==halt.n)){res(false);return}   // ep: a speed asked for before the belt was stopped is dropped
     const t=setTimeout(()=>{pend=null;log(label+': ไม่มีการตอบกลับ');res(false)},3000);
     pend={op:bytes[0],done:ok=>{clearTimeout(t);pend=null;res(ok)}};
     const data=new Uint8Array(bytes);
     const w=tm.cp.writeValueWithResponse?tm.cp.writeValueWithResponse(data):tm.cp.writeValue(data);
+    if(pend)pend.sent=w;
     w.catch(e=>{clearTimeout(t);pend=null;log(label+' ล้มเหลว: '+e.message);res(false)});
   }));
   return q;
@@ -494,6 +495,36 @@ function onCp(e){
 async function ensureCtl(){if(!tm.ctl)tm.ctl=await cpWrite([0x00],'Request control');return tm.ctl}
 
 let spdT,incT;
+/* The belt stopped, or somebody slowed it at the console: forget the speed asked for, so nothing in the app speeds it up again.
+   Only a tap here (speed, Start, plan play) sends a speed afterwards. halt.n counts stops; whatever waited across one gives up. */
+const halt={n:0,moving:false,fall:0,prev:null,back:false,held:false};
+function beltHalt(why){
+  halt.n++;halt.fall=0;clearTimeout(spdT);st.tgt=null;st.tgtTrue=null;enf.n=0;enf.still=0;
+  if(calAll)calAll.stop=true;if(calRun)calRun.stop=true;
+  if(pend&&pend.op===0x02&&pend.sent){const p=pend;p.sent.then(()=>{if(pend===p)p.done(false)}).catch(()=>{})}   // do not wait 3 s for the answer to an old speed
+  if(wk.on&&S.wkMode==='auto'){wk.on=false;wk.base=null;wk.pre=null;halt.held=true;$('cdn').hidden=true;saveWk();renderWk();say('พักแผนไว้ กดเริ่มแผนเมื่อพร้อม')}
+  log(why+' — ล้างความเร็วเดิมแล้ว');render();
+}
+/* called with every speed the belt reports */
+function watchBelt(sp){
+  const back=halt.back,prev=halt.prev;halt.back=false;halt.prev=sp;
+  if(sp<0.3){if(halt.moving){halt.moving=false;beltHalt('ลู่หยุด')}halt.fall=0;return}
+  halt.moving=halt.moving||sp>0.5;
+  if(st.tgt==null){halt.fall=0;return}
+  if(back&&sp<st.tgt-0.6)return beltHalt('ความเร็วลู่เปลี่ยนระหว่างที่หลุด');
+  if(prev!=null){if(sp<prev-0.02)halt.fall++;else if(sp>prev+0.02)halt.fall=0}
+  if(halt.fall>=3&&sp<st.tgt-1&&Date.now()-enf.last>3000){beltHalt('ลู่ช้าลงเอง');toast('ลู่ช้าลงเอง — แอปหยุดคุมความเร็ว')}
+}
+/* stop or pause from the app: ask again if the belt does not confirm */
+async function stopBelt(kind,label){
+  beltHalt(label);const n=halt.n;
+  for(let i=0;i<3;i++){
+    if(await ensureCtl()&&await cpWrite([0x08,kind],label))return true;
+    if(!tm.cp||n!==halt.n&&!halt.moving)break;
+  }
+  if(!halt.moving)return true;
+  toast('✗ ลู่ไม่รับคำสั่งหยุด — ดึงกุญแจนิรภัย');say('ลู่ไม่รับคำสั่งหยุด ใช้กุญแจนิรภัย',true);return false;
+}
 /* calibration curve: ratio Stryd/belt measured at one or more belt speeds, linear between points, flat beyond */
 const kAt=v=>{const p=S.cal.pts||[];if(!p.length)return S.cal.k||1;if(v<=p[0].v)return p[0].k;const z=p[p.length-1];if(v>=z.v)return z.k;for(let i=1;i<p.length;i++)if(v<=p[i].v){const a=p[i-1],b=p[i];return a.k+(b.k-a.k)*(v-a.v)/(b.v-a.v)}return z.k};
 const toTrue=v=>v*kAt(v), toTm=vt=>{let v=vt/kAt(vt);v=vt/kAt(v);return vt/kAt(v)};
@@ -506,7 +537,7 @@ function setSpeed(v,raw){
   const inc=tm.spd.inc>0?tm.spd.inc:0.1;
   v=Math.min(tm.spd.max,Math.max(tm.spd.min,v));v=Math.round(Math.round(v/inc)*inc*100)/100;
   st.tgt=v;render();toast(`ความเร็ว → ${(st.tgtTrue??v).toFixed(1)} km/h`);clearTimeout(spdT);
-  enf.n=0;
+  enf.n=0;enf.last=Date.now();halt.fall=0;
   spdT=setTimeout(()=>sendSpeed(v),250);
 }
 function setInc(v){
@@ -518,7 +549,7 @@ function setInc(v){
 
 /* Speed lock: belts that run a 3 s start countdown ignore speed sent meanwhile, so re-send until the belt matches */
 const enf={n:0,last:0,prev:null,still:0};
-async function sendSpeed(v){if(!tm.cp||!(await ensureCtl()))return;enf.last=Date.now();const x=Math.round(v*100);const ok=await cpWrite([0x02,x&255,(x>>8)&255],'Set speed');toast(ok?`✓ ลู่รับความเร็ว ${v.toFixed(1)} km/h`:'✗ ลู่ไม่รับคำสั่งความเร็ว');return ok}
+async function sendSpeed(v){const ep=halt.n;if(!tm.cp||!(await ensureCtl())||ep!==halt.n)return;enf.last=Date.now();const x=Math.round(v*100);const ok=await cpWrite([0x02,x&255,(x>>8)&255],'Set speed',ep);if(ep!==halt.n)return false;toast(ok?`✓ ลู่รับความเร็ว ${v.toFixed(1)} km/h`:'✗ ลู่ไม่รับคำสั่งความเร็ว');return ok}
 function enforceSpeed(){
   const sp=st.speed;if(!tm.cp||st.tgt==null||sp==null)return;
   if(Math.abs(sp-st.tgt)<=0.15){enf.n=0;enf.still=0;enf.prev=sp;return}
@@ -529,10 +560,11 @@ function enforceSpeed(){
 async function startBelt(){
   if(!tm.cp||!(await ensureCtl()))return false;
   if((st.speed||0)>0.3)return true;
-  await cpWrite([0x07],'Start');log('สั่ง Start — รอลู่นับถอยหลัง');
-  for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,1000));if((st.speed||0)>0.3)break}
+  const ep=halt.n;
+  await cpWrite([0x07],'Start',ep);log('สั่ง Start — รอลู่นับถอยหลัง');
+  for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,1000));if(ep!==halt.n)return false;if((st.speed||0)>0.3)break}
   if(!((st.speed||0)>0.3)){log('ลู่ยังไม่เดิน — กด Start ที่เครื่องแล้วลองใหม่');return false}
-  await new Promise(r=>setTimeout(r,800));
+  await new Promise(r=>setTimeout(r,800));if(ep!==halt.n)return false;
   if(st.tgt!=null){enf.n=0;await sendSpeed(st.tgt)}
   return true;
 }
@@ -541,7 +573,7 @@ function onTD(e){
   st.t.cTm=Date.now();const v=e.target.value;if(v.byteLength<2)return;
   let o=0;const f=v.getUint16(0,true);o=2;
   const has=b=>(f>>b)&1,ok=n=>o+n<=v.byteLength;
-  if(!has(0)&&ok(2)){st.speed=v.getUint16(o,true)/100;o+=2}
+  if(!has(0)&&ok(2)){st.speed=v.getUint16(o,true)/100;o+=2;watchBelt(st.speed)}
   if(has(1)&&ok(2))o+=2;
   if(has(2)&&ok(3)){st.dist=v.getUint16(o,true)+(v.getUint8(o+2)<<16);o+=3}
   if(has(3)&&ok(4)){st.inc=v.getInt16(o,true)/10;o+=4}
@@ -554,10 +586,10 @@ function onTD(e){
 }
 function onStatus(e){
   const v=e.target.value,c=v.getUint8(0);
-  if(c===0x05&&v.byteLength>=3){const t=v.getUint16(1,true)/100;if(Math.abs(t-(st.tgt??-1))>0.05)st.tgtTrue=null;st.tgt=t;render()}
+  if(c===0x05&&v.byteLength>=3){const t=v.getUint16(1,true)/100;if(t<0.3||(st.tgt==null&&!halt.moving))return;if(Math.abs(t-(st.tgt??-1))>0.05)st.tgtTrue=null;st.tgt=t;render()}
   else if(c===0x06&&v.byteLength>=3){st.incT=v.getInt16(1,true)/10;render()}
-  else if(c===0x03)log('หยุดด้วยกุญแจนิรภัย');
-  else if(c===0x02)log(v.getUint8(1)===2?'ลู่วิ่ง Pause':'ลู่วิ่ง Stop');
+  else if(c===0x03){beltHalt('หยุดด้วยกุญแจนิรภัย');toast('หยุดด้วยกุญแจนิรภัย')}
+  else if(c===0x02)beltHalt(v.byteLength>1&&v.getUint8(1)===2?'ลู่วิ่ง Pause':'ลู่วิ่ง Stop');
   else if(c===0x04)log('ลู่วิ่งเริ่มเดิน');
   else if(c===0xff){tm.ctl=false;log('เสียสิทธิ์ควบคุม (กดปุ่มที่เครื่อง?) — จะขอใหม่อัตโนมัติ')}
 }
@@ -586,7 +618,7 @@ async function reconnect(id){
 }
 function remember(id,dev){try{const m=JSON.parse(localStorage.getItem('tm-devs')||'{}');m[id]=dev.id;localStorage.setItem('tm-devs',JSON.stringify(m))}catch(e){}}
 async function setupTm(dev){
-  devs.cTm=dev;bindDrop('cTm',dev,()=>{tm.cp=null;tm.ctl=false;st.speed=null});
+  devs.cTm=dev;bindDrop('cTm',dev,()=>{tm.cp=null;tm.ctl=false;st.speed=null;halt.back=true;halt.prev=null;halt.fall=0});
   const srv=await(await dev.gatt.connect()).getPrimaryService(FTMS);
   await sub(await srv.getCharacteristic(TD),onTD);
   try{const r=await(await srv.getCharacteristic(SR)).readValue();tm.spd={min:r.getUint16(0,true)/100,max:r.getUint16(2,true)/100,inc:r.getUint16(4,true)/100||0.1}}catch(e){}
@@ -831,7 +863,7 @@ setInterval(()=>{
   const now=Date.now();if(st.pw.length&&now-st.pw[st.pw.length-1][0]>3000)st.pw=[];if(st.ss.length&&now-st.ss[st.ss.length-1][0]>3000)st.ss=[];
   const hr=st.hr??(S.tmhr?st.tmHr:null);
   updCap(hr);
-  if(S.auto&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed((st.tgt??sp)-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
+  if(S.auto&&!accRun&&st.tgt!=null&&sp>st.tgt-0.6&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed(st.tgt-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
   if(tickN%60===0&&sess.pts.length>=60)saveSession(false);
   render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
 },1000);
@@ -929,7 +961,7 @@ async function loadPlan(){
 }
 function pick(e){
   const doc=e.workout_doc,ftp=doc.ftp||S.cp;wk.ftp=ftp;$('upName').value='Treadmill · '+(e.name||'Run');
-  wk.steps=flat(doc.steps,ftp);wk.i=0;wk.on=false;wk.adj=0;wk.into=0;wk.name=e.name||'Workout';wk.id=String(e.id??e.name);wk.left=wk.steps[0]?(wk.steps[0].dur||wk.steps[0].dist):0;
+  wk.steps=flat(doc.steps,ftp);wk.i=0;wk.on=false;halt.held=false;wk.adj=0;wk.into=0;wk.name=e.name||'Workout';wk.id=String(e.id??e.name);wk.left=wk.steps[0]?(wk.steps[0].dur||wk.steps[0].dist):0;
   $('wkSteps').innerHTML=wk.steps.map(s=>{const t=stepTgt(s,0);return`<li>${stepLen(s)} · ${t?esc(t.txt):'ไม่มีเป้า'} · ${esc(s.text)}</li>`}).join('');
   $('wkPlayer').hidden=false;$('curBox').hidden=false;$('bWkPlay').textContent='▶ เริ่ม';
   wkMsg(`${e.name||'Workout'} · ${wk.steps.length} ช่วง · threshold ${ftp} W`);renderWk();
@@ -986,6 +1018,7 @@ function pcalText(){
 function applyAuto(){
   wk.stepT=0;wk.lastTrim=Date.now();wk.base=null;
   const s=wk.steps[wk.i];if(!s)return;
+  if(!((st.speed||0)>0.3)){wk.on=false;halt.held=true;renderWk();return toast('ลู่ยังไม่เดิน — กด ▶ เริ่ม ที่แผน')}
   const t=stepTgt(s,0);if(!t||t.lo==null)return;
   wk.base=speedFor((t.lo+t.hi)/2);const cur=st.tgt??st.speed;
   if(capHold()&&cur!=null&&cur>0.5&&wk.base>cur){log(`Auto: ${s.text} — HR ยังสูง คง ${cur.toFixed(1)} km/h (เป้า ${wk.base.toFixed(1)})`);return}
@@ -995,6 +1028,7 @@ function autoTrim(){
   if(S.wkMode!=='auto'||wk.base==null||wk.pre===wk.i+1)return;
   wk.stepT=(wk.stepT||0)+1;
   const s=wk.steps[wk.i],sp=st.tgt??st.speed;if(!s||sp==null)return;
+  if(st.tgt!=null&&(st.speed||0)<st.tgt-0.6)return;           // still speeding up, or the belt is being stopped
   const hr=st.hr??(S.tmhr?st.tmHr:null),now=Date.now();
   const cap=capOn();
   if(cap&&hr!=null&&hr>S.cap&&now-wk.lastTrim>=15000){wk.lastTrim=now;setSpeed(sp-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดความเร็ว`);return}
@@ -1079,17 +1113,17 @@ function accText(){$('accNow').textContent=S.acc?`อัตราเร่งล
 let accRun=false;
 async function accTest(){
   if(accRun)return;
-  const v0=st.tgt??st.speed;
+  const v0=st.tgt??st.speed,ep=halt.n;
   if(!tm.cp)return toast('ต่อลู่วิ่งก่อน');
   if(!(st.speed>=6))return toast('ให้ลู่เดินที่ ≥ 6 km/h ก่อน');
   const v1=Math.min(v0+2,S.vmax,tm.spd.max);if(v1-v0<1)return toast('ความเร็วตอนนี้ใกล้เพดานแล้ว');
   accRun=true;$('bAcc').disabled=true;
-  const meas=async(target,label)=>{const t0=Date.now(),from=st.speed;await sendSpeed(target);st.tgt=target;
-    while(Date.now()-t0<25000){$('accNow').textContent=`${label}: ${st.speed.toFixed(1)} → ${target.toFixed(1)} km/h`;if(Math.abs(st.speed-target)<=0.15)return Math.abs(target-from)/((Date.now()-t0)/1000);await sleep(200)}
+  const meas=async(target,label)=>{const t0=Date.now(),from=st.speed;await sendSpeed(target);if(ep!==halt.n)return null;st.tgt=target;
+    while(ep===halt.n&&Date.now()-t0<25000){$('accNow').textContent=`${label}: ${st.speed.toFixed(1)} → ${target.toFixed(1)} km/h`;if(Math.abs(st.speed-target)<=0.15)return Math.abs(target-from)/((Date.now()-t0)/1000);await sleep(200)}
     return null};
   try{
     toast(`ทดสอบ: เร่งเป็น ${v1.toFixed(1)} km/h`);
-    const up=await meas(v1,'เร่งขึ้น');await sleep(3000);
+    const up=await meas(v1,'เร่งขึ้น');await sleep(3000);if(ep!==halt.n){$('accNow').textContent='ลู่หยุด — ยกเลิกการทดสอบ';return}
     toast(`ทดสอบ: ลดกลับ ${v0.toFixed(1)} km/h`);
     const down=await meas(v0,'ลดลง');
     if(!up||!down){$('accNow').textContent='ลู่ไม่ถึงความเร็วเป้าใน 25 วิ — ลองใหม่';return}
@@ -1244,8 +1278,8 @@ document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>setInc(b.dataset.
 $('spdPre').innerHTML=[6,7,8,9,10,11,12].map(v=>`<button data-p="${v}">${v.toFixed(1)}</button>`).join('');
 $('spdPre').querySelectorAll('button').forEach(b=>b.onclick=()=>setSpeed(parseFloat(b.dataset.p)));
 $('bStart').onclick=async()=>{keepAwake();if(!tm.cp){toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');return log('ยังไม่ได้เชื่อมต่อลู่วิ่ง')}toast('▶ Start — รอลู่นับถอยหลัง');startBelt()};
-$('bPause').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('❚❚ Pause');if(await ensureCtl())cpWrite([0x08,0x02],'Pause')};
-$('bStop').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('■ STOP');st.tgt=null;if(await ensureCtl())cpWrite([0x08,0x01],'Stop');render()};
+$('bPause').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('❚❚ Pause');stopBelt(0x02,'Pause')};
+$('bStop').onclick=async()=>{if(!tm.cp)return toast('ยังไม่ได้เชื่อมต่อลู่วิ่ง');toast('■ STOP');stopBelt(0x01,'Stop')};
 [['sCp','cp'],['sCap','cap'],['sLo','lo'],['sHi','hi']].forEach(([id,k])=>{const i=$(id);i.value=S[k];i.onchange=()=>{const n=parseFloat(i.value);if(n>0){S[k]=n;save();render()}else i.value=S[k]}});
 $('sHys').value=S.hys;$('sHys').onchange=e=>{const n=parseFloat(e.target.value);if(n>=0&&n<=10){S.hys=n;save();render()}else e.target.value=S.hys};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;save()};
@@ -1261,7 +1295,7 @@ $('bWkPlay').onclick=async()=>{
     if(!(await startBelt()))return;
     wk.on=true;applyAuto();
   }else{wk.on=!wk.on;if(wk.on&&tm.cp&&!((st.speed||0)>0.5)){toast('สั่งลู่เริ่ม — รอนับถอยหลัง');startBelt()}}
-  if(wk.on){flashStart();toast('▶ เริ่มแผน')}else{$('cdn').hidden=true;toast('❚❚ หยุดแผน')}
+  if(wk.on){halt.held=false;flashStart();toast('▶ เริ่มแผน')}else{$('cdn').hidden=true;toast('❚❚ หยุดแผน')}
   keepAwake();renderWk()};
 $('mManual').onclick=()=>{S.wkMode='manual';save();wk.base=null;pcalText();toast('โหมด: ปรับความเร็วเอง')};
 $('mAuto').onclick=()=>{S.wkMode='auto';save();pcalText();toast('โหมด: อัตโนมัติ');if(wk.on)applyAuto()};
@@ -1389,6 +1423,7 @@ $('wkHint').addEventListener('click',()=>{const v=parseFloat($('wkHint').dataset
 /* ---------- device health: stale data and reconnect status ---------- */
 function renderWarn(){
   const now=Date.now(),msgs=[];
+  if(halt.held&&!wk.on&&wk.steps[wk.i])msgs.push('พักแผนไว้เพราะลู่หยุดหรือช้าลง — กด ▶ เริ่ม ที่แผนเพื่อวิ่งต่อ');
   for(const id of ['cTm','cSt','cHr']){
     const d=devs[id],c=$(id),em=c.querySelector('em');
     if(!d){c.classList.remove('stale','recon');em.textContent='';continue}

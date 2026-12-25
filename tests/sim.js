@@ -19,7 +19,8 @@ function mkDev(id,name,svcs){const ev={};const dev={id,name,
   const srv={getPrimaryService:async u=>{const s=svcs[norm(u)];if(!s)throw new Error('no service');return{getCharacteristic:async c=>{const ch=s[norm(c)];if(!ch)throw new Error('no char');return ch}}}};
   return dev}
 const td=mkChar(),fst=mkChar();
-const cp=mkChar(a=>{const op=a[0];setTimeout(()=>cp.fire([0x80,op,1]),20);
+W.__cmds=[];
+const cp=mkChar(a=>{const op=a[0];W.__cmds.push(a);if(SIM.mute===op)return;const no=SIM.deny===op;setTimeout(()=>cp.fire([0x80,op,no?4:1]),20);if(no)return;
   if(op===7&&!SIM.run)setTimeout(()=>{SIM.run=true;SIM.tgt=1.0},3000);
   if(op===2&&SIM.run)SIM.tgt=(a[1]|(a[2]<<8))/100;
   if(op===3)SIM.inc=((a[1]|(a[2]<<8))<<16>>16)/10;
@@ -29,7 +30,7 @@ const pwc=mkChar(),rsc=mkChar();
 const stDev=mkDev('dev-st','Stryd',{0x1818:{0x2a63:pwc},0x1814:{0x2a53:rsc}});
 const hrc=mkChar();
 const hrDev=mkDev('dev-hr','Polar H10 A1B2',{0x180d:{0x2a37:hrc}});
-W.__dev={cTm:tmDev,cSt:stDev,cHr:hrDev};W.__chars={td,cp,pwc,rsc,hrc};
+W.__dev={cTm:tmDev,cSt:stDev,cHr:hrDev};W.__chars={td,cp,fst,pwc,rsc,hrc};
 W.__drop=(id,fails)=>{SIM.fail[W.__dev[id].id]=fails||0;W.__dev[id].gatt.disconnect()};
 const pick=o=>{if(o.acceptAllDevices)return stDev;const f=JSON.stringify(o.filters||[]);
   if(/1826|6182|"services":\[6182\]/.test(f)||f.includes(String(0x1826)))return tmDev;

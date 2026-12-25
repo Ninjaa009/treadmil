@@ -9,7 +9,7 @@ Read this first in a new chat. It holds the decisions and context from the chat 
 
 ## Workflow the user expects
 - Make changes in `draft.html` first and send screenshots; promote to `index.html` only when the user says so ("ตัวหลักเลย"). After promoting, `draft.html` = `index.html`.
-- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.22b` in index, `v2026.12.22c` in draft). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
+- Bump the version label in the `<h1>` on every release: `vYYYY.MM.DD` + letter (current: `v2026.12.22b` in index, `v2026.12.25a` in draft). The user checks this label to confirm the update loaded. Bluefy caches hard: tell them to add `?v=N` to the URL.
 - Run the tests (below) before pushing, then commit and push to `main`.
 - The intervals.icu API key is stored only in the device's localStorage (`tm-icu-key`). Never put a key in the repo.
 
@@ -18,6 +18,7 @@ Read this first in a new chat. It holds the decisions and context from the chat 
 - Running zones follow Palladino (Stryd): Easy = 65–80 % CP (VT1 ≈ 75–80 %), domains 65 / 80 / 90 / 100 / 115 %.
 - HR cap 144 applies only to free running and easy steps (target top ≤ Easy upper + 1 %), never to VO₂max / threshold / strides, with 60 s grace after a hard step (`capOn()`).
 - HR cap hysteresis (`S.hys`, default 4 bpm, in settings): over the cap sets `capLatch` (`updCap` in the 1 s tick); it clears only at HR ≤ cap − hys. While held (`capHold()`) nothing speeds the belt up: auto trim, `applyAuto` on a new easy step, and the manual tap-to-set hint. Release says "เร่งได้" in manual mode.
+- Belt stops stay stopped (`beltHalt`, in draft): safety key, console stop/pause, app STOP/Pause, or a belt that slows by itself clears `st.tgt` and every waiting speed command, and pauses an auto plan (`halt.held`, warning bar). Only a tap in the app (speed, plan play) sends a speed again. Anything async that sends a speed must compare `halt.n` from before its wait.
 - DFA α1: 2-min window, box sizes 4–16, artifact filter (300–2000 ms, >20 % from the median of the last 5). VT1 = 0.75, VT2 = 0.5.
 
 ## Architecture (all inside one `<script>{ … }</script>` block)
@@ -46,6 +47,7 @@ python3 tests/test2.py      # phone: reload resume, remembered devices, offline 
 python3 tests/test3.py      # manual-mode tap-to-set speed suggestion
 python3 tests/test4.py      # HR cap hysteresis: slow over cap, hold between cap−hys and cap, speed up below
 ```
+`python3 tests/test6.py`: belt safety: stops from the key, console, app and during a lost link never bring the old speed back (needs the draft until it is promoted).
 `python3 tests/test5.py`: VO₂max on a synthetic athlete with a known value, automatic update, offline, own values, shared log (~4 min).
 
 Tests load `index.html`; set `TM_FILE=draft.html` to test the draft. `SIM.hrFix` pins HR. test2's reload check is occasionally flaky — rerun before suspecting a change.
