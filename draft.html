@@ -232,8 +232,10 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 
 /* history + summary */
 .hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+@media(max-width:600px){.hrow{grid-template-columns:minmax(0,1fr)}.hrow .hb{justify-content:flex-start}}
 .hrow b{display:block;font-size:15px}.hrow small{display:block;color:var(--dim);font-size:13px}
 .okc{color:var(--ok)!important}.warnc{color:var(--warn)!important}
+.stn{grid-column:1/-1;border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.5}.stn ol{margin:4px 0;padding-left:20px}.stn a{color:var(--acc);display:inline-block;padding:8px 0;font-weight:600}.stn small{display:block;color:var(--dim)}
 .hb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.hb button{min-height:40px;font-size:14px;padding:0 10px}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px}
 .kpis div{background:var(--panel);padding:8px 10px}.kpis small{display:block;color:var(--dim);font-size:12px}.kpis b{font-size:24px;font-weight:300;letter-spacing:-.03em}
@@ -294,7 +296,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 <div class="cdn" id="cdn" hidden role="status" aria-live="assertive"><div class="cdnum"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" class="trk"/><circle cx="32" cy="32" r="29" class="run" id="cdnRing" pathLength="100"/></svg><b id="cdnN">5</b></div><span id="cdnT"></span></div>
 
 <header class="top">
-  <h1>Treadmill <small>v2026.12.25b</small></h1>
+  <h1>Treadmill <small>v2026.12.28a</small></h1>
   <nav class="tabs" aria-label="หน้า"><button data-view="run">วิ่ง</button><button data-view="setup">เตรียม</button><button data-view="hist">ประวัติ</button></nav>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span><em></em></button>
@@ -435,6 +437,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
   <div class="card" id="sumCard" hidden>
     <div class="chh"><h2 id="sumTitle">สรุปเซสชัน</h2><span id="sumWhen"></span></div>
     <div id="sumBody"></div>
+    <button id="bSumSt" style="margin-top:10px;width:100%">ส่งเข้า Stryd (ไฟล์ FIT)</button>
   </div>
   <div class="card" id="vo2Card">
     <div class="chh"><h2>VO₂max</h2><span>วิ่ง + ปั่น (ใช้ร่วมกับ Virtualride)</span></div>
@@ -1235,10 +1238,55 @@ async function upload(){
   }catch(e){msg(String(e));toast('✗ '+e)}
   finally{$('bUp').disabled=false;$('bUp').dataset.ok='';$('bUp').textContent='อัปโหลดขึ้น intervals.icu'}
 }
-async function shareTcx(rec){
-  const f=new File([buildTcx(rec.pts,rec.name,rec.laps)],`${rec.name.replace(/[^\w\u0E00-\u0E7F-]+/g,'_')}.tcx`,{type:'application/xml'});
-  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:rec.name});return}}catch(e){if(e&&e.name==='AbortError')return}
+/* true once the file was handed over, false when the user closed the share sheet */
+async function shareFile(f,title){
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title});return true}}catch(e){if(e&&e.name==='AbortError')return false}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+  return true;
+}
+const shareTcx=rec=>shareFile(new File([buildTcx(rec.pts,rec.name,rec.laps)],`${rec.name.replace(/[^\w\u0E00-\u0E7F-]+/g,'_')}.tcx`,{type:'application/xml'}),rec.name);
+/* ---------- Stryd: no public upload API, so make a FIT file for "Upload Run" in PowerCenter ---------- */
+function buildFit(pts,laps){
+  const EPOCH=631065600,B=[],defs={},U8=[1,2],E=[1,0],U16=[2,0x84],U32=[4,0x86],U32Z=[4,0x8C];
+  const w=(v,n)=>{v=Math.round(v)>>>0;for(let i=0;i<n;i++)B.push(v>>>(8*i)&255)};
+  const def=(l,g,f)=>{defs[l]=f;B.push(0x40|l,0,0,g&255,g>>8,f.length);f.forEach(x=>B.push(x[0],x[1][0],x[1][1]))};
+  /* null = "no value", which FIT writes as all bits set */
+  const dat=(l,v)=>{B.push(l);defs[l].forEach((f,i)=>w(v[i]==null?0xFFFFFFFF:v[i],f[1][0]))};
+  const ts=ms=>Math.floor(ms/1000)-EPOCH,c16=v=>v==null?null:Math.max(0,Math.min(65534,v)),c8=v=>v?Math.min(254,v):null;
+  let last=-1;
+  const S=lapSegs(pts,laps).map(L=>({p:L.pts.map(x=>({...x,s:ts(x.at)})).filter(x=>x.s>last&&(last=x.s,true))})).filter(L=>L.p.length),   // one record per second
+    all=S.flatMap(L=>L.p),a=all[0],z=all[all.length-1],d0=a.dist||0;
+  const sum=(p,from)=>{const avg=q=>q.length?q.reduce((m,x)=>m+x,0)/q.length:null,max=q=>q.length?q.reduce((m,x)=>Math.max(m,x)):null;
+    const mv=p.filter(x=>x.spd>0),pw=mv.map(x=>x.pw).filter(x=>x!=null),h=p.map(x=>x.hr).filter(x=>x>0),sp=mv.map(x=>x.spd/3.6),e=p[p.length-1];
+    return{s:p[0].s,e:e.s,el:(e.s-p[0].s+1)*1000,tm:p.length*1000,d:Math.max(0,(e.dist||0)-from)*100,ap:c16(avg(pw)),mp:c16(max(pw)),ah:c8(avg(h)),mh:c8(max(h)),as:sp.length?c16(avg(sp)*1000):null,ms:sp.length?c16(max(sp)*1000):null}};
+  def(0,0,[[0,E],[1,U16],[2,U16],[3,U32Z],[4,U32]]);dat(0,[4,255,2,20261228,a.s]);
+  def(1,21,[[253,U32],[0,E],[1,E]]);dat(1,[a.s,0,0]);
+  def(2,20,[[253,U32],[5,U32],[6,U16],[7,U16],[3,U8]]);
+  all.forEach((x,i)=>{const q=all[i-1];if(q&&x.s-q.s>3){dat(1,[q.s,0,4]);dat(1,[x.s,0,0])}
+    dat(2,[x.s,((x.dist||0)-d0)*100,c16((x.spd||0)/3.6*1000),c16(x.pw),c8(x.hr)])});
+  dat(1,[z.s,0,4]);
+  const F=[[253,U32],[2,U32],[7,U32],[8,U32],[9,U32],[0,E],[1,E]];
+  def(3,19,[[254,U16],...F,[24,E],[25,E],[39,E],[13,U16],[14,U16],[15,U8],[16,U8],[19,U16],[20,U16]]);
+  let from=d0;S.forEach((L,k)=>{const m=sum(L.p,from);from=L.p[L.p.length-1].dist||0;dat(3,[k,m.e,m.s,m.el,m.tm,m.d,9,1,k===S.length-1?7:0,1,1,m.as,m.ms,m.ah,m.mh,m.ap,m.mp])});
+  const m=sum(all,d0);
+  def(4,18,[[254,U16],...F,[5,E],[6,E],[25,U16],[26,U16],[14,U16],[15,U16],[16,U8],[17,U8],[20,U16],[21,U16]]);
+  dat(4,[0,m.e,m.s,m.el,m.tm,m.d,8,1,1,1,0,S.length,m.as,m.ms,m.ah,m.mh,m.ap,m.mp]);
+  def(5,34,[[253,U32],[0,U32],[1,U16],[2,E],[3,E],[4,E],[5,U32]]);dat(5,[z.s,m.tm,1,0,26,1,z.s-new Date(z.at).getTimezoneOffset()*60]);
+  const crc=(b,n)=>{let c=0;for(let i=0;i<n;i++){c^=b[i];for(let k=0;k<8;k++)c=c&1?c>>1^0xA001:c>>1}return c};
+  const out=new Uint8Array(16+B.length),v=new DataView(out.buffer);
+  out.set([14,0x10]);v.setUint16(2,2132,true);v.setUint32(4,B.length,true);out.set([46,70,73,84],8);v.setUint16(12,crc(out,12),true);
+  out.set(B,14);v.setUint16(14+B.length,crc(out,14+B.length),true);return out;
+}
+async function sendStryd(rec,box){
+  const pts=rec.pts.filter(p=>p.at);
+  if(!pts.some(p=>p.pw!=null)){toast('เซสชันนี้ไม่มี power จาก Stryd');return}
+  const d=new Date(pts[0].at),z=n=>String(n).padStart(2,'0');
+  const name=`Treadmill_${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.fit`;
+  if(!await shareFile(new File([buildFit(pts,rec.laps)],name,{type:'application/octet-stream'}),rec.name))return;
+  document.querySelectorAll('.stn').forEach(x=>x.remove());
+  const n=document.createElement('div');n.className='stn';
+  n.innerHTML=`<b>ต่อใน Stryd PowerCenter</b><ol><li>บันทึก ${esc(name)} ลง “ไฟล์” (Files)</li><li>เปิด PowerCenter หน้าปฏิทิน แตะลูกศรอัปโหลดมุมขวาบน</li><li>เลือก Upload Run แล้วเลือกไฟล์นี้</li></ol><a href="https://www.stryd.com/powercenter" target="_blank" rel="noopener">เปิด PowerCenter</a><small>ถ้านาฬิกาหรือแอป Stryd ส่งรอบนี้ไปแล้ว จะได้ activity ซ้ำ</small>`;
+  box.appendChild(n);n.scrollIntoView({block:'nearest'});
 }
 async function renderHist(){
   let all=[];try{all=(await dbAll())||[]}catch(e){$('histList').innerHTML='<p>เครื่องนี้เก็บประวัติไม่ได้</p>';return}
@@ -1247,12 +1295,13 @@ async function renderHist(){
   $('histList').innerHTML=all.map(r=>{const d=new Date(r.start);return`<div class="hrow" data-id="${r.id}">
     <div><b>${esc(r.name)}</b><small>${d.toLocaleDateString('th-TH',{day:'numeric',month:'short'})} ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})} · ${fmtA(r.dur)} · ${(r.dist/1000).toFixed(2)} km${r.avgW!=null?' · '+r.avgW+' W':''}${r.avgHr!=null?' · HR '+r.avgHr:''}</small>
     <small class="${r.up?'okc':'warnc'}">${r.up?'✓ อัปโหลดแล้ว':'ยังไม่อัปโหลด'}</small></div>
-    <div class="hb"><button data-a="sum">สรุป</button><button data-a="up">อัปโหลด</button><button data-a="sh">ไฟล์</button><button data-a="del" data-hold>ลบ</button></div></div>`}).join('');
+    <div class="hb"><button data-a="sum">สรุป</button><button data-a="up">อัปโหลด</button><button data-a="st">Stryd</button><button data-a="sh">ไฟล์</button><button data-a="del" data-hold>ลบ</button></div></div>`}).join('');
 }
 async function histAction(e){
   const b=e.target.closest('button[data-a]');if(!b)return;
   const id=+b.closest('.hrow').dataset.id,rec=await dbGet(id);if(!rec)return;
   if(b.dataset.a==='sh')return shareTcx(rec);
+  if(b.dataset.a==='st')return sendStryd(rec,b.closest('.hrow'));
   if(b.dataset.a==='sum'){renderSummary(rec);window.scrollTo({top:0,behavior:'smooth'});return}
   if(b.dataset.a==='del'){await dbDel(id);VO2.remove('tm'+id);renderVo2();toast('ลบแล้ว');if($('sumCard').dataset.id==String(id))$('sumCard').hidden=true;renderHist();return}
   if(b.dataset.a==='up'){
@@ -1314,6 +1363,7 @@ $('bSave').onclick=()=>saveSession(true);
 $('bEnd').onclick=async()=>{const p=sess.pts.filter(x=>x.at);if(p.length<30){toast('ยังไม่มีข้อมูลให้บันทึก');return}const id=p[0].at;if(await saveSession(false)){const rec=await dbGet(id);newSess();if(wk.on){wk.on=false;renderWk()}$('cdn').hidden=true;view('hist');if(rec)renderSummary(rec);toast('✓ บันทึกแล้ว — สรุปอยู่ด้านบน');$('upMsg').textContent='เซสชันก่อนหน้าอยู่ในประวัติ — อัปโหลดจากตรงนั้นได้'}};
 $('histList').onclick=histAction;renderHist();
 $('bUp').onclick=upload;
+$('bSumSt').onclick=async()=>{const rec=await dbGet(+$('sumCard').dataset.id);if(rec)sendStryd(rec,$('sumCard'))};
 $('upName').value='Treadmill run';
 new ResizeObserver(()=>drawCharts()).observe($('chHr'));
 $('sTmHr').checked=S.tmhr;$('sTmHr').onchange=e=>{S.tmhr=e.target.checked;save();render()};
