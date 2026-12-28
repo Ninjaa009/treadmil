@@ -111,8 +111,14 @@ def run(vp, mob, tag):
         check(ups == 1, 'uploaded once')
         if ups:
             tcx = E("window.__uploads[0]")
-            note('TCX laps:', tcx.count('<Lap '), 'trackpoints:', tcx.count('<Trackpoint>'), 'notes:', re.findall(r'<Notes>([^<]*)</Notes>', tcx)[:12])
-            check(tcx.count('<Lap ') >= 9, 'TCX has a lap per plan step')
+            if isinstance(tcx, list):   # draft: FIT, checked field by field in test8.py
+                import io, fitdecode
+                with fitdecode.FitReader(io.BytesIO(bytes(tcx)), check_crc=fitdecode.CrcCheck.RAISE) as fr:
+                    kinds = [m.name for m in fr if m.frame_type == fitdecode.FIT_FRAME_DATA]
+                check(kinds.count('lap') >= 9, 'FIT has a lap per plan step')
+            else:
+                note('TCX laps:', tcx.count('<Lap '), 'trackpoints:', tcx.count('<Trackpoint>'), 'notes:', re.findall(r'<Notes>([^<]*)</Notes>', tcx)[:12])
+                check(tcx.count('<Lap ') >= 9, 'TCX has a lap per plan step')
         # delete needs hold
         n0 = E("document.querySelectorAll('.hrow').length")
         pg.click('.hrow button[data-a=del]'); T(800)
