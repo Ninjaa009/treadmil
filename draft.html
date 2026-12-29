@@ -127,6 +127,43 @@ body.v-run .colL,body.v-run .colR{display:contents}
 .bump{display:inline-block;animation:bump .45s var(--spring)}
 @keyframes bump{0%{transform:scale(1.18);color:var(--acc)}100%{transform:scale(1)}}
 
+/* tiles: a second face of the run view. The runner picks which readouts are on it, their order and which are wide */
+#bTiles{display:none;min-height:36px;font-size:13px;padding:0 12px}
+body.v-run #bTiles{display:block}
+.tilebox{display:none;order:1;margin-top:10px}
+body.v-run.tiles .tilebox{display:flex;flex-direction:column}
+body.v-run.tiles .grid,body.v-run.tiles .row3,body.v-run.tiles .planbox,body.v-run.tiles .sess{display:none!important}
+.tbar{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.tbar span{color:var(--dim);font-size:13px;margin-right:auto}
+.tbar button{min-height:40px;font-size:14px}
+#tiles{flex:1;display:grid;grid-template-columns:repeat(var(--tc,2),minmax(0,1fr));grid-auto-rows:minmax(104px,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.tl{position:relative;background:var(--panel);padding:8px 12px;display:flex;flex-direction:column;overflow:hidden;container-type:size;transition:background-color .2s}
+.tl{grid-column:span var(--sp,1)}
+.tl small{font-size:13px;color:var(--dim);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.tl b{flex:1;display:flex;align-items:center;font-weight:300;letter-spacing:-.04em;line-height:1;white-space:nowrap;font-size:44px;font-size:min(56cqh,calc(150cqw / var(--ch,4)));transition:color .25s}
+.tl em{font-style:normal;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;min-height:19px}
+.tl.ok b{color:var(--ok)}.tl.hi b,.tl.lo b,.tl.mid b{color:var(--warn)}.tl.bad b{color:var(--bad)}.tl.tg b{color:var(--acc)}
+.tl .rm{display:none;position:absolute;right:4px;top:4px;width:44px;min-height:44px;padding:0;border-radius:50%;font-size:18px;z-index:2}
+.editing #tiles{background:var(--acc);border-color:var(--acc)}
+.editing .tl{touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.editing .tl .rm{display:block}
+.tl.drag{background:var(--accS);opacity:.75}
+#tPick{display:none}.editing #tPick{display:block;max-height:46vh;overflow:auto;margin-top:8px}
+#tPick p{font-size:12px;color:var(--dim);margin:6px 0 4px}
+#tPick div{display:flex;flex-wrap:wrap;gap:6px}
+#tPick button{min-height:44px;font-size:14px}
+#tEmpty{grid-column:1/-1;background:var(--panel);display:grid;place-items:center;color:var(--dim);padding:20px;text-align:center}
+@media (min-width:900px) and (orientation:landscape){
+  body.v-run.tiles{padding-bottom:0}
+  body.v-run.tiles .wrap{grid-template-columns:minmax(0,.58fr) minmax(0,1.42fr);padding-bottom:12px}
+  body.v-run.tiles .colL{padding-bottom:84px}
+  body.v-run.tiles .tilebox{margin-top:0;height:var(--th,640px)}
+  body.v-run.tiles #tiles{grid-auto-rows:minmax(0,1fr);min-height:0}
+  body.v-run.tiles .curbox .r3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  body.v-run.tiles .curbox,body.v-run.tiles .zone{margin-top:0!important;margin-bottom:8px}
+  body.v-run.tiles .go button{font-size:15px}
+}
+
 /* power gauge: live 3 s power against the step target (or the Easy band when free running) */
 .glab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;color:var(--dim)}
 .glab b{font-size:15px;color:var(--ink);font-weight:600}
@@ -232,8 +269,10 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 
 /* history + summary */
 .hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+@media(max-width:600px){.hrow{grid-template-columns:minmax(0,1fr)}.hrow .hb{justify-content:flex-start}}
 .hrow b{display:block;font-size:15px}.hrow small{display:block;color:var(--dim);font-size:13px}
 .okc{color:var(--ok)!important}.warnc{color:var(--warn)!important}
+.stn{grid-column:1/-1;border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.5}.stn ol{margin:4px 0;padding-left:20px}.stn a{color:var(--acc);display:inline-block;padding:8px 0;font-weight:600}.stn small{display:block;color:var(--dim)}
 .hb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.hb button{min-height:40px;font-size:14px;padding:0 10px}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px}
 .kpis div{background:var(--panel);padding:8px 10px}.kpis small{display:block;color:var(--dim);font-size:12px}.kpis b{font-size:24px;font-weight:300;letter-spacing:-.03em}
@@ -294,13 +333,14 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
 <div class="cdn" id="cdn" hidden role="status" aria-live="assertive"><div class="cdnum"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" class="trk"/><circle cx="32" cy="32" r="29" class="run" id="cdnRing" pathLength="100"/></svg><b id="cdnN">5</b></div><span id="cdnT"></span></div>
 
 <header class="top">
-  <h1>Treadmill <small>v2026.12.25b</small></h1>
+  <h1>Treadmill <small>v2026.12.28b</small></h1>
   <nav class="tabs" aria-label="หน้า"><button data-view="run">วิ่ง</button><button data-view="setup">เตรียม</button><button data-view="hist">ประวัติ</button></nav>
   <div class="chips">
     <button class="chip" id="cTm"><i></i><span>ลู่วิ่ง</span><em></em></button>
     <button class="chip" id="cSt"><i></i><span>Stryd</span><em></em></button>
     <button class="chip" id="cHr"><i></i><span>HR</span><em></em></button>
   </div>
+  <button id="bTiles" aria-pressed="false">Tiles</button>
   <button id="bLock">ล็อกจอ</button>
 </header>
 <div id="nobt">เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth — บน iPhone/iPad ให้เปิดหน้านี้ในแอป <b>Bluefy</b> (Safari ใช้ไม่ได้)</div>
@@ -350,6 +390,11 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
   </div>
 </section>
 <section class="colR" data-v="run">
+  <div class="tilebox" id="tileBox">
+    <div class="tbar"><span id="tMsg"></span><button id="tReset">ค่าเริ่มต้น</button><button id="tEnd" data-hold>จบ + ดูสรุป</button><button id="tEdit">เพิ่ม / ลดช่อง</button></div>
+    <div id="tiles"></div>
+    <div id="tPick"></div>
+  </div>
   <div class="charts planbox">
     <div class="chh"><h2>แผนซ้อม</h2><span id="pfInfo">ยังไม่ได้ดึงแผน</span></div>
     <div class="ch" id="chPlan" style="height:120px"><svg></svg></div>
@@ -435,6 +480,7 @@ details[open]>:not(summary){animation:fadeup .32s var(--snap)}
   <div class="card" id="sumCard" hidden>
     <div class="chh"><h2 id="sumTitle">สรุปเซสชัน</h2><span id="sumWhen"></span></div>
     <div id="sumBody"></div>
+    <button id="bSumSt" style="margin-top:10px;width:100%">ส่งเข้า Stryd (ไฟล์ FIT)</button>
   </div>
   <div class="card" id="vo2Card">
     <div class="chh"><h2>VO₂max</h2><span>วิ่ง + ปั่น (ใช้ร่วมกับ Virtualride)</span></div>
@@ -455,7 +501,9 @@ if(!S.cal||typeof S.cal.k!=='number')S.cal={k:1,date:null};
 if(S.cal.date&&!Array.isArray(S.cal.pts))S.cal.pts=[{v:parseFloat(S.calV)||9,k:S.cal.k}];if(!Array.isArray(S.cal.pts))S.cal.pts=[];S.calV=String(S.calV??'9');
 const save=()=>{try{localStorage.setItem('tm-settings',JSON.stringify(S))}catch(e){}};
 
-const FTMS=0x1826,TD=0x2acd,CPC=0x2ad9,SR=0x2ad4,IR=0x2ad5,FST=0x2ada,CPS=0x1818,CPM=0x2a63,RSC=0x1814,RSCM=0x2a53,HRS=0x180d,HRM=0x2a37;
+const FTMS=0x1826,TD=0x2acd,CPC=0x2ad9,SR=0x2ad4,IR=0x2ad5,FST=0x2ada,CPS=0x1818,CPM=0x2a63,RSC=0x1814,RSCM=0x2a53,HRS=0x180d,HRM=0x2a37,BAS=0x180f,BAL=0x2a19;
+/* Stryd's own service: undocumented by Stryd. SX = notifications (live form metrics). Its command characteristic (7e78aa20) can erase the pod's memory, so this app never touches it. */
+const SXS='7e78aa18-72cd-d3b8-a81f-5b7e589bea0f',SX='7e78aa19-72cd-d3b8-a81f-5b7e589bea0f';
 const RES={1:'success',2:'not supported',3:'invalid parameter',4:'operation failed',5:'control not permitted'};
 const devs={cTm:null,cSt:null,cHr:null};
 const tm={cp:null,ctl:false,spd:{min:0.5,max:20,inc:0.1},inc:{min:0,max:15,inc:0.5}};
@@ -648,15 +696,39 @@ function onRsc(e){
   st.t.cSt=Date.now();const v=e.target.value;if(v.byteLength<4)return;
   const f=v.getUint8(0),now=Date.now();
   st.ss.push([now,v.getUint16(1,true)/256*3.6]);st.ss=st.ss.filter(x=>now-x[0]<=3000);
+  const c=v.getUint8(3);st.cad=[now,c<128?c*2:c];          // Stryd counts one foot (~84); steps per minute = twice that
   let o=4;if(f&1)o+=2;
   if(f&2&&o+4<=v.byteLength){const d=v.getUint32(o,true)/10;if(st.sDist0==null)st.sDist0=d;st.sDist=d-st.sDist0}
   render();
 }
+/* Stryd form metrics, once a second, 20 bytes little-endian, first byte 0x32. Layout from two independent open-source readers
+   (QZ for contact time, aboya/Strava docs/stryd.md for all of it, compared there with the Garmin file of the same run).
+   Does not refresh st.t.cSt: these packets keep coming while power is silent, and must not hide that. */
+function onSx(e){
+  const v=e.target.value;if(v.byteLength<20||v.getUint8(0)!==0x32)return;
+  const u=o=>v.getUint16(o,true),gct=u(4),run=gct>0&&gct<2000,hum=u(2)/2,on=x=>run?x:null;
+  st.dyn={at:Date.now(),gct:on(gct),vo:on(u(6)/10),fp:on(u(8)),lss:on(v.getUint8(10)/8),ilr:on(Math.max(0,v.getInt8(1))),air:on(u(18)),
+    alt:v.getInt32(12,true)/100,tmp:hum>0?v.getInt16(16,true)/100:null,hum:hum>0?hum:null};     // first-generation pods have no thermometer: humidity 0
+  if(st.sx!=='ok'){st.sx='ok';log('Stryd ส่งค่าฟอร์มวิ่งครบ')}
+}
+/* everything the pod reports beyond power, or null when it is older than 4 s; ratios are worked out here, not sent by the pod */
+const DYN=['cad','sl','gct','vo','vr','fp','fpr','lss','ilr','duty','air','tmp','hum','alt'];
+function dynNow(){
+  const now=Date.now(),d=st.dyn&&now-st.dyn.at<4000?st.dyn:{},cad=st.cad&&now-st.cad[0]<4000&&st.cad[1]>0?st.cad[1]:null,v=avg3(st.ss),pw=avg3(st.pw);
+  const sl=cad&&v>0.5?v/3.6/(cad/60):null;
+  return{...d,cad,sl,vr:sl&&d.vo!=null?d.vo/sl:null,fpr:pw>0&&d.fp!=null?d.fp/pw*100:null,duty:cad&&d.gct!=null?d.gct*cad/1200:null};
+}
+/* optional extras after the pod is connected; whatever fails here leaves power and speed alone */
+async function strydMore(gs,dev){
+  try{const c=await(await gs.getPrimaryService(SXS)).getCharacteristic(SX);await sub(c,onSx);if(st.sx!=='ok')st.sx='wait'}
+  catch(e){if(devs.cSt!==dev||!dev.gatt.connected)return;st.sx='no';log('Stryd: อ่านค่าฟอร์มวิ่งไม่ได้ ('+(e&&(e.message||e.name))+') — ตัดแล้วเลือก Stryd ใหม่หนึ่งครั้งเพื่อให้สิทธิ์')}
+  try{const c=await(await gs.getPrimaryService(BAS)).getCharacteristic(BAL);st.bat=(await c.readValue()).getUint8(0);log(`Stryd แบตเตอรี่ ${st.bat}%`)}catch(e){}
+}
 async function pickStryd(all){
-  const U=n=>`0000${n.toString(16)}-0000-1000-8000-00805f9b34fb`,cps=U(CPS),rsc=U(RSC);
+  const U=n=>`0000${n.toString(16)}-0000-1000-8000-00805f9b34fb`,cps=U(CPS),rsc=U(RSC),more=[SXS,U(BAS)];
   const opts=all===true
-    ?[{acceptAllDevices:true,optionalServices:[cps,rsc]},{acceptAllDevices:true}]
-    :[{filters:[{services:[cps]}],optionalServices:[rsc]},{filters:[{services:[cps]}]},{filters:[{namePrefix:'Stryd'}],optionalServices:[cps,rsc]},{filters:[{name:'Stryd'}]}];
+    ?[{acceptAllDevices:true,optionalServices:[cps,rsc,...more]},{acceptAllDevices:true}]
+    :[{filters:[{services:[cps]}],optionalServices:[rsc,...more]},{filters:[{services:[cps]}],optionalServices:more},{filters:[{namePrefix:'Stryd'}],optionalServices:[cps,rsc,...more]},{filters:[{name:'Stryd'}]}];
   let err;
   for(const [k,o] of opts.entries()){
     try{return await navigator.bluetooth.requestDevice(o)}
@@ -666,13 +738,14 @@ async function pickStryd(all){
   throw err;
 }
 async function setupSt(dev){
-  devs.cSt=dev;bindDrop('cSt',dev,()=>{st.pw=[];st.ss=[]});
+  devs.cSt=dev;bindDrop('cSt',dev,()=>{st.pw=[];st.ss=[];st.dyn=st.cad=null});
   const gs=await dev.gatt.connect();
   let c;try{c=await(await gs.getPrimaryService(CPS)).getCharacteristic(CPM)}catch(x){log('อุปกรณ์นี้ไม่มี power service — ไม่ใช่ Stryd หรือ pod ยังไม่พร้อม');if(devs.cSt===dev)devs.cSt=null;dev.gatt.disconnect();return}
   await sub(c,onPow);
   try{await sub(await(await gs.getPrimaryService(RSC)).getCharacteristic(RSCM),onRsc)}
   catch(e){log('Stryd ไม่ได้ส่งความเร็ว (RSC) — แสดงแค่ power')}
   chip('cSt',true,dev.name||'Stryd');remember('cSt',dev);log('เชื่อมต่อ '+(dev.name||'Stryd'));
+  strydMore(gs,dev);
 }
 async function connectStryd(all){
   log(all===true?'ค้นหาทุกอุปกรณ์…':'ค้นหา Stryd…');
@@ -724,6 +797,11 @@ try{const sv=JSON.parse(localStorage.getItem('tm-sess')||'null');if(sv&&sv.pts&&
 if(!Array.isArray(sess.laps))sess.laps=[];
 if(!(sess.mov>0)){sess.mov=0;sess.sw=0;sess.sn=0;sess.pts.forEach(p=>{if(p.sp!=null&&p.sp>0.5){sess.mov++;if(p.pw!=null){sess.sw+=p.pw;sess.sn++}}})}
 const fmtA=s=>{s=Math.round(s);const m=Math.floor(s/60);return m>=60?`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}h`:`${m}:${String(s%60).padStart(2,'0')}`};
+/* form metrics of this second, rounded, only the ones that have a value; sd = the pod's own distance counter (m) */
+const DEC={cad:0,sl:3,gct:0,vo:1,vr:2,fp:0,fpr:1,lss:2,ilr:0,duty:1,air:0,tmp:1,hum:1,alt:2};
+function dynPt(){const d=dynNow(),o={};DYN.forEach(k=>{if(d[k]!=null)o[k]=+d[k].toFixed(DEC[k])});if(st.sDist!=null&&st.ss.length)o.sd=+st.sDist.toFixed(1);return o}
+/* the backup has to fit in localStorage on a long run, so long decimals are cut */
+const sessJson=()=>JSON.stringify(sess,(k,v)=>typeof v==='number'&&!Number.isInteger(v)?+v.toFixed(3):v);
 function sample(){
   const hr=st.hr??(S.tmhr?st.tmHr:null),pw=avg3(st.pw),ssp=avg3(st.ss),sp=st.speed;
   if(!((sp||0)>0.5||hr!=null||pw!=null))return;
@@ -731,8 +809,8 @@ function sample(){
   const spT=sp>0.5?(calOn()?toTrue(sp):sp):null,spd=ssp!=null&&ssp>0.5?ssp:spT;
   if(spd)sess.dist+=spd/3.6;
   if(spT){sess.mov++;if(pw!=null){sess.sw+=Math.round(pw);sess.sn++}}
-  sess.pts.push({t:(now-sess.t0)/1000,at:now,hr,a1:rr.artPct!=null&&rr.artPct<=10?rr.a1:null,pw:pw==null?null:Math.round(pw),pct:pw==null?null:pw/S.cp*100,ss:ssp,sp:spT,spd,dist:sess.dist,inc:st.inc});
-  if(sess.pts.length%30===0)try{localStorage.setItem('tm-sess',JSON.stringify(sess))}catch(e){}
+  sess.pts.push({t:(now-sess.t0)/1000,at:now,hr,a1:rr.artPct!=null&&rr.artPct<=10?rr.a1:null,pw:pw==null?null:Math.round(pw),pct:pw==null?null:pw/S.cp*100,ss:ssp,sp:spT,spd,dist:sess.dist,inc:st.inc,...dynPt()});
+  if(sess.pts.length%30===0)try{localStorage.setItem('tm-sess',sessJson())}catch(e){}
 }
 function pal(){const cs=getComputedStyle(document.documentElement),g=n=>cs.getPropertyValue('--'+n).trim();const P={};['ink','dim','line','acc','accS','ok','warn','bad','hr','a1','veil','panel','z0','z1','z2','z3','z4','z5'].forEach(k=>P[k]=g(k));return P}
 function drawChart(el,key,o){const P=pal(),C=c=>P[c]||c;
@@ -763,6 +841,9 @@ function drawChart(el,key,o){const P=pal(),C=c=>P[c]||c;
   svg.innerHTML=s;
 }
 const MET={pw:{name:'Power (W)',c:'ink',span:60,band:()=>[S.lo*S.cp/100,S.hi*S.cp/100]},pct:{name:'%CP',c:'ink',span:20,band:()=>[S.lo,S.hi],refs:()=>[{v:100,t:'CP',c:'dim'}]},ss:{name:'ความเร็ว Stryd (km/h)',c:'acc',span:3,fmt:v=>v.toFixed(1)},sp:{name:'ความเร็วลู่ (km/h)',c:'z4',span:3,fmt:v=>v.toFixed(1)}};
+const FORM={cad:['Cadence','spm',0,10],sl:['ระยะก้าว','m',2,.2],gct:['Ground contact','ms',0,30],vo:['Vertical oscillation','cm',1,2],vr:['Vertical ratio','%',1,2],fp:['Form power','W',0,20],fpr:['Form power ratio','%',0,10],lss:['Leg spring stiffness','kN/m',1,2],ilr:['Impact loading rate','bw/s',0,20],duty:['Duty factor','%',0,8],air:['Air power','W',0,10],tmp:['อุณหภูมิที่ pod','°C',1,3],hum:['ความชื้นที่ pod','%',0,10]};
+Object.entries(FORM).forEach(([k,[n,u,d,span]])=>{MET[k]={name:`${n} (${u})`,c:'ink',span,fmt:v=>v.toFixed(d)}});
+$('selM').insertAdjacentHTML('beforeend',Object.keys(FORM).map(k=>`<option value="${k}">${MET[k].name}</option>`).join(''));
 function drawCharts(){
   drawChart($('chHr'),'hr',{name:'HR (bpm)',c:'hr',span:30,refs:[{v:S.cap,t:'cap '+S.cap,c:'warn'}]});
   drawChart($('chA1'),'a1',{name:'DFA α1',c:'a1',lo:0.2,hi:1.5,fmt:v=>v.toFixed(2),refs:[{v:0.75,t:'VT1 0.75',c:'ok'},{v:0.5,t:'VT2 0.5',c:'bad'}]});
@@ -856,6 +937,80 @@ function render(){
   $('mA1').classList.toggle('none',!rr.any);
 }
 
+/* ---------- Tiles: S.tiles = ids in order, S.tileW = the wide ones ---------- */
+const hrNow=()=>st.hr??(S.tmhr?st.tmHr:null),curT=()=>{const s=wk.on&&wk.steps[wk.i];return s?stepTgt(s,1-wk.left/(s.dur||s.dist||1)):null};
+const lapAvg=k=>{const L=sess.laps[sess.laps.length-1];let n=0,m=0;for(let i=sess.pts.length-1;i>=0;i--){const p=sess.pts[i];if(L&&p.at<L.at)break;if(p[k]!=null&&!(p.sp==null&&k==='pw')){m+=p[k];n++}}return n?m/n:null};
+const sesAvg=k=>{let n=0,m=0;for(const p of sess.pts)if(p[k]!=null){m+=p[k];n++}return n?m/n:null};
+const fx=(v,d=0)=>v==null?null:v.toFixed(d),pwCls=p=>{const t=curT(),lo=t&&t.lo!=null?t.lo:S.lo*S.cp/100,hi=t&&t.lo!=null?t.hi:S.hi*S.cp/100;return p==null?'':p<lo?(t?'lo':''):p>hi?'hi':'ok'};
+const formTile=(k,sub)=>({g:'ฟอร์มวิ่งจาก Stryd',n:FORM[k][0],u:FORM[k][1],v:d=>fx(d[k],FORM[k][2]),s:sub||(()=>{const a=sesAvg(k);return a==null?'':'เฉลี่ย '+a.toFixed(FORM[k][2])})});
+const TILES={
+  pw:{g:'Power',n:'Power',u:'W · 3 วิ',v:()=>fx(avg3(st.pw)),s:()=>{const p=avg3(st.pw);return p==null?'':Math.round(p/S.cp*100)+'% CP'},c:()=>pwCls(avg3(st.pw))},
+  pct:{g:'Power',n:'Power',u:'% CP',v:()=>{const p=avg3(st.pw);return p==null?null:Math.round(p/S.cp*100)+''},s:()=>{const p=avg3(st.pw);return p==null?'':zoneName(p/S.cp*100)},c:()=>pwCls(avg3(st.pw))},
+  pwl:{g:'Power',n:'Power เฉลี่ยช่วงนี้',u:'W',v:()=>fx(lapAvg('pw')),c:()=>wk.on?pwCls(lapAvg('pw')):''},
+  pwa:{g:'Power',n:'Power เฉลี่ย',u:'W',v:()=>sess.sn?Math.round(sess.sw/sess.sn)+'':null},
+  tgt:{g:'แผน',n:'เป้าช่วงนี้',u:'',v:()=>{const t=curT();return t?t.lo!=null?(t.lo===t.hi?`${t.lo}`:`${t.lo}–${t.hi}`):t.txt.replace('HR ',''):null},s:()=>wk.on&&wk.steps[wk.i]?wk.steps[wk.i].text:'ยังไม่เริ่มแผน',c:()=>'tg'},
+  left:{g:'แผน',n:'เหลือในช่วงนี้',u:'',v:()=>{const s=wk.on&&wk.steps[wk.i];return!s?null:s.dur?fmtT(Math.max(0,wk.left)):s.dist?(wk.left/1000).toFixed(2)+' km':null},s:()=>{const n=wk.on&&wk.steps[wk.i+1];return n?'ถัดไป '+n.text:''}},
+  hr:{g:'หัวใจ',n:'HR',u:'bpm',v:()=>{const h=hrNow();return h==null?null:h+''},s:()=>capOn()?'cap '+S.cap:'',c:()=>hrNow()>S.cap&&capOn()?'bad':''},
+  hra:{g:'หัวใจ',n:'HR เฉลี่ย',u:'bpm',v:()=>fx(sesAvg('hr'))},
+  a1:{g:'หัวใจ',n:'DFA α1',u:'2 นาที',v:()=>fx(rr.a1,2),s:()=>rr.a1==null?(rr.any?'กำลังเก็บข้อมูล':'ต้องต่อ H10'):`artifact ${rr.artPct.toFixed(1)}%`,c:()=>rr.a1==null?'':rr.a1<.5?'bad':rr.a1<.75?'mid':'ok'},
+  sp:{g:'ความเร็ว',n:'ความเร็วลู่',u:'km/h',v:()=>fx(st.speed,1),s:()=>st.tgt==null?'':'สั่ง '+st.tgt.toFixed(1)},
+  ss:{g:'ความเร็ว',n:'ความเร็ว Stryd',u:'km/h',v:()=>fx(avg3(st.ss),1),s:()=>{const v=avg3(st.ss);return v!=null&&st.speed>.5?`ลู่ ${v>=st.speed?'+':''}${((v/st.speed-1)*100).toFixed(1)}%`:''}},
+  pace:{g:'ความเร็ว',n:'Pace',u:'/km',v:()=>{const p=pace(avg3(st.ss)??(calOn()&&st.speed!=null?toTrue(st.speed):st.speed));return p==='–'?null:p.replace('/km','')},s:()=>avg3(st.ss)!=null?'จาก Stryd':st.speed!=null?'จากลู่':''},
+  dist:{g:'ความเร็ว',n:'ระยะ',u:'km',v:()=>(sess.dist/1000).toFixed(2)},
+  time:{g:'ความเร็ว',n:'เวลาวิ่ง',u:'',v:()=>fmtT(sess.mov||0)},
+  inc:{g:'ความเร็ว',n:'ความชัน',u:'%',v:()=>fx(st.inc,1)},
+  ...Object.fromEntries(Object.keys(FORM).map(k=>[k,formTile(k)]))};
+/* on the iPad the plan box stays beside the tiles, so its numbers are left out there */
+const tile0=()=>matchMedia('(min-width:900px) and (orientation:landscape)').matches?['pw','hr','pace','cad','sl','gct','vo','lss','fp']:['pw','hr','left','tgt','pace','cad','gct','vo','lss','time'];
+if(!Array.isArray(S.tiles))S.tiles=tile0();
+S.tiles=[...new Set(S.tiles)].filter(k=>TILES[k]);if(!S.tileW||typeof S.tileW!=='object')S.tileW={};
+let tEditing=false;
+function buildTiles(){
+  const L=S.tiles,units=L.reduce((a,k)=>a+(S.tileW[k]?2:1),0),land=LAND.matches;
+  const cols=units<=1?1:land?(units<=4?2:units<=12?3:4):(units<=10?2:3),sp=[];$('tiles').style.setProperty('--tc',cols);
+  let col=0;L.forEach((k,i)=>{const n=Math.min(cols,S.tileW[k]?2:1);if(col+n>cols){sp[i-1]+=cols-col;col=0}sp.push(n);col=(col+n)%cols});if(col)sp[L.length-1]+=cols-col;   // no holes: the last tile of a row takes what is left
+  $('tiles').innerHTML=L.length?L.map((k,i)=>`<div style="--sp:${sp[i]}" class="tl${S.tileW[k]?' w':''}" data-t="${k}"><small>${TILES[k].n} ${TILES[k].u}</small><b>–</b><em></em><button class="rm" aria-label="เอา ${TILES[k].n} ออก">✕</button></div>`).join(''):'<div id="tEmpty">ยังไม่มีช่อง — แตะ "เพิ่ม / ลดช่อง" แล้วเลือกค่าที่อยากเห็น</div>';
+  const off=Object.keys(TILES).filter(k=>!L.includes(k)),gs=[...new Set(off.map(k=>TILES[k].g))];
+  $('tPick').innerHTML=gs.map(g=>`<p>${g}</p><div>${off.filter(k=>TILES[k].g===g).map(k=>`<button data-add="${k}">+ ${TILES[k].n}${TILES[k].u?` <span class="dim">${TILES[k].u}</span>`:''}</button>`).join('')}</div>`).join('');
+  $('tEdit').textContent=tEditing?'เสร็จ':'เพิ่ม / ลดช่อง';$('tEdit').classList.toggle('primary',tEditing);
+  $('tReset').hidden=!tEditing;$('tEnd').hidden=tEditing;$('tileBox').classList.toggle('editing',tEditing);
+  renderTiles();
+}
+function renderTiles(){
+  if(!S.tileView||curView!=='run')return;
+  const d=dynNow();
+  document.querySelectorAll('#tiles .tl').forEach(e=>{const T=TILES[e.dataset.t],v=T.v(d)??'–',b=e.children[1],s=T.s?T.s(d):'',c=v!=='–'&&T.c?T.c():'';
+    if(b.textContent!==v){b.textContent=v;b.style.setProperty('--ch',Math.max(3,v.length))}
+    if(e.children[2].textContent!==s)e.children[2].textContent=s;
+    if(e.dataset.c!==c){e.classList.remove('ok','hi','lo','mid','bad','tg');if(c)e.classList.add(c);e.dataset.c=c}});
+  const m=tEditing?'ลากเพื่อสลับที่ · แตะช่องเพื่อขยายหรือย่อ':devs.cSt&&st.sx==='no'?'ไม่ได้ค่าฟอร์มวิ่ง: แตะชิป Stryd เพื่อตัด แล้วแตะอีกครั้งเพื่อเลือกใหม่':'';
+  if($('tMsg').textContent!==m)$('tMsg').textContent=m;
+}
+function tileView(v){
+  S.tileView=v;save();if(!v)tEditing=false;document.body.classList.toggle('tiles',v);
+  $('bTiles').textContent=v?'กราฟ':'Tiles';$('bTiles').setAttribute('aria-pressed',v);
+  buildTiles();if(curView==='run')requestAnimationFrame(()=>{placeBar();if(!v){drawPlan();drawCharts()}});
+}
+$('bTiles').onclick=()=>tileView(!S.tileView);
+$('tEdit').onclick=()=>{tEditing=!tEditing;buildTiles()};
+$('tReset').onclick=()=>{S.tiles=tile0();S.tileW={};save();buildTiles();toast('กลับเป็นช่องเริ่มต้นแล้ว')};
+$('tEnd').onclick=()=>$('bEnd').onclick();
+$('tPick').onclick=e=>{const b=e.target.closest('[data-add]');if(!b)return;S.tiles.push(b.dataset.add);save();buildTiles();toast('เพิ่ม '+TILES[b.dataset.add].n)};
+{ /* edit mode: ✕ removes, a tap toggles wide, a drag reorders */
+  let d=null;const box=$('tiles');
+  box.addEventListener('click',e=>{const b=e.target.closest('.rm');if(!b||!tEditing)return;const k=b.parentNode.dataset.t;S.tiles=S.tiles.filter(x=>x!==k);delete S.tileW[k];save();buildTiles()});
+  box.addEventListener('pointerdown',e=>{const t=e.target.closest('.tl');if(!tEditing||!t||e.target.closest('.rm'))return;d={t,id:e.pointerId,x:e.clientX,y:e.clientY,mv:false}});
+  addEventListener('pointermove',e=>{if(!d||e.pointerId!==d.id)return;
+    if(!d.mv&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<10)return;d.mv=true;d.t.classList.add('drag');
+    const o=document.elementFromPoint(e.clientX,e.clientY),t=o&&o.closest&&o.closest('#tiles .tl');if(!t||t===d.t){d.over=null;return}
+    if(d.over===t)return;d.over=t;                     // one swap per tile entered, so tiles of different widths do not flicker
+    const a=[...box.children];box.insertBefore(d.t,a.indexOf(d.t)<a.indexOf(t)?t.nextSibling:t)});
+  const end=e=>{if(!d||e.pointerId!==d.id)return;const x=d;d=null;x.t.classList.remove('drag');
+    if(x.mv)S.tiles=[...box.children].map(c=>c.dataset.t);else if(e.type==='pointerup'){const k=x.t.dataset.t;if(S.tileW[k])delete S.tileW[k];else S.tileW[k]=1}else return;
+    save();buildTiles()};
+  addEventListener('pointerup',end);addEventListener('pointercancel',end);
+}
+
 /* ---------- 1 s tick: time, fallback distance, auto-slow ---------- */
 setInterval(()=>{
   const sp=st.speed||0;
@@ -865,7 +1020,7 @@ setInterval(()=>{
   updCap(hr);
   if(S.auto&&!accRun&&st.tgt!=null&&sp>st.tgt-0.6&&capOn()&&tm.cp&&hr!=null&&hr>S.cap&&sp>tm.spd.min&&now-lastAuto>15000){lastAuto=now;setSpeed(st.tgt-0.2,true);log(`Auto: HR ${hr} > ${S.cap} ลดเหลือ ${(st.tgt).toFixed(1)}`)}
   if(tickN%60===0&&sess.pts.length>=60)saveSession(false);
-  render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();if(++tickN%2===0)drawCharts();
+  render();enforceSpeed();updRatio();if(S.wkMode==='auto'&&tickN%5===0)pcalText();wkTick();calcDfa();sample();renderTiles();if(++tickN%2===0)drawCharts();
 },1000);
 let tickN=0;
 
@@ -1186,7 +1341,7 @@ function buildTcx(pts,name,laps){
   const iso=ms=>new Date(ms).toISOString(),a=pts[0];
   const tpx=p=>`<Trackpoint><Time>${iso(p.at)}</Time><DistanceMeters>${(p.dist||0).toFixed(1)}</DistanceMeters>`+
     (p.hr?`<HeartRateBpm><Value>${Math.round(p.hr)}</Value></HeartRateBpm>`:'')+
-    `<Extensions><ns3:TPX>${p.spd!=null?`<ns3:Speed>${(p.spd/3.6).toFixed(3)}</ns3:Speed>`:''}${p.pw!=null?`<ns3:Watts>${p.pw}</ns3:Watts>`:''}</ns3:TPX></Extensions></Trackpoint>`;
+    `<Extensions><ns3:TPX>${p.spd!=null?`<ns3:Speed>${(p.spd/3.6).toFixed(3)}</ns3:Speed>`:''}${p.cad?`<ns3:RunCadence>${Math.round(p.cad/2)}</ns3:RunCadence>`:''}${p.pw!=null?`<ns3:Watts>${p.pw}</ns3:Watts>`:''}</ns3:TPX></Extensions></Trackpoint>`;
   let prevD=0;
   const lx=lapSegs(pts,laps).map(L=>{const p=L.pts,f=p[0],z=p[p.length-1],h=p.filter(x=>x.hr).map(x=>Math.round(x.hr)),d=(z.dist||0)-prevD;prevD=z.dist||0;
     return `<Lap StartTime="${iso(f.at)}"><TotalTimeSeconds>${Math.max(1,Math.round((z.at-f.at)/1000)+1)}</TotalTimeSeconds><DistanceMeters>${Math.max(0,d).toFixed(1)}</DistanceMeters><Calories>0</Calories>`+
@@ -1205,15 +1360,19 @@ function summary(pts){const a=pts[0],z=pts[pts.length-1],w=pts.filter(p=>p.pw!=n
 async function saveSession(manual){
   const pts=sess.pts.filter(p=>p.at);
   if(pts.length<30){if(manual)toast('ข้อมูลน้อยกว่า 30 วินาที — ยังไม่บันทึก');return false}
-  const rec={id:pts[0].at,name:$('upName').value.trim()||'Treadmill run',up:sess.up||null,...summary(pts),pts,laps:sess.laps.slice(),cp:S.cp,lo:S.lo,hi:S.hi,plan:wk.name||null};
+  const rec={id:pts[0].at,name:$('upName').value.trim()||'Treadmill run',up:sess.up||null,...summary(pts),pts,laps:sess.laps.slice(),cp:S.cp,lo:S.lo,hi:S.hi,plan:wk.name||null,bat:st.bat??null};
   try{await dbPut(rec);sess.saved=Date.now();if(manual){toast('✓ บันทึกลงเครื่องแล้ว');$('upMsg').textContent='บันทึกลงเครื่องแล้ว · ดูได้ในประวัติในเครื่อง'}renderHist();return true}
   catch(e){if(manual)toast('✗ บันทึกลงเครื่องไม่ได้');log('บันทึกลงเครื่องไม่ได้: '+(e&&e.message));return false}
 }
 async function uploadPts(pts,name,laps){
   if(!KEY)throw 'ใส่ intervals.icu API key ในตั้งค่าก่อน';
-  const fd=new FormData();fd.append('file',new Blob([buildTcx(pts,name,laps)],{type:'application/xml'}),'treadmill.tcx');
+  const fd=new FormData();fd.append('file',new Blob([buildFit(pts,laps)],{type:'application/octet-stream'}),'treadmill.fit');   // TCX has no room for form metrics
   const auth={Authorization:'Basic '+btoa('API_KEY:'+KEY)};
-  let r;try{r=await fetch(`https://intervals.icu/api/v1/athlete/0/activities?name=${encodeURIComponent(name)}`,{method:'POST',headers:auth,body:fd})}catch(e){throw 'เชื่อมต่อ intervals.icu ไม่ได้'}
+  let r;try{r=await fetch(`https://intervals.icu/api/v1/athlete/0/activities?name=${encodeURIComponent(name)}`,{method:'POST',headers:auth,body:fd});
+    if([400,415,422].includes(r.status)){log('intervals.icu ไม่รับไฟล์ FIT (HTTP '+r.status+') — ส่งแบบ TCX แทน ค่าฟอร์มวิ่งจะไม่ไปด้วย');
+      const f2=new FormData();f2.append('file',new Blob([buildTcx(pts,name,laps)],{type:'application/xml'}),'treadmill.tcx');
+      r=await fetch(`https://intervals.icu/api/v1/athlete/0/activities?name=${encodeURIComponent(name)}`,{method:'POST',headers:auth,body:f2})}
+  }catch(e){throw 'เชื่อมต่อ intervals.icu ไม่ได้'}
   if(r.status===401||r.status===403)throw 'API key ไม่ถูกต้อง';
   if(!r.ok)throw 'อัปโหลดไม่สำเร็จ (HTTP '+r.status+')';
   const j=await r.json().catch(()=>({}));
@@ -1229,16 +1388,74 @@ async function upload(){
   $('bUp').disabled=true;msg('กำลังอัปโหลด…');toast('กำลังอัปโหลด…');
   try{
     sess.up=await uploadPts(pts,$('upName').value.trim()||'Treadmill run',sess.laps);
-    try{localStorage.setItem('tm-sess',JSON.stringify(sess))}catch(e){}
+    try{localStorage.setItem('tm-sess',sessJson())}catch(e){}
     await saveSession(false);
     msg(`อัปโหลดแล้ว ✓ ${fmtA(pts.length)} · ${((pts[pts.length-1].dist||0)/1000).toFixed(2)} km`);toast('✓ อัปโหลดขึ้น intervals.icu แล้ว');
   }catch(e){msg(String(e));toast('✗ '+e)}
   finally{$('bUp').disabled=false;$('bUp').dataset.ok='';$('bUp').textContent='อัปโหลดขึ้น intervals.icu'}
 }
-async function shareTcx(rec){
-  const f=new File([buildTcx(rec.pts,rec.name,rec.laps)],`${rec.name.replace(/[^\w\u0E00-\u0E7F-]+/g,'_')}.tcx`,{type:'application/xml'});
-  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:rec.name});return}}catch(e){if(e&&e.name==='AbortError')return}
+/* true once the file was handed over, false when the user closed the share sheet */
+async function shareFile(f,title){
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title});return true}}catch(e){if(e&&e.name==='AbortError')return false}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+  return true;
+}
+const shareTcx=rec=>shareFile(new File([buildTcx(rec.pts,rec.name,rec.laps)],`${rec.name.replace(/[^\w\u0E00-\u0E7F-]+/g,'_')}.tcx`,{type:'application/xml'}),rec.name);
+/* ---------- Stryd: no public upload API, so make a FIT file for "Upload Run" in PowerCenter ---------- */
+function buildFit(pts,laps){
+  const EPOCH=631065600,B=[],defs={},U8=[1,2],E=[1,0],U16=[2,0x84],U32=[4,0x86],U32Z=[4,0x8C];
+  const w=(v,n)=>{v=Math.round(v)>>>0;for(let i=0;i<n;i++)B.push(v>>>(8*i)&255)};
+  const STR=n=>[n,7],F32=[4,0x88],S8=[1,1],BY=[16,13],fb=new DataView(new ArrayBuffer(4));
+  const f32=x=>{if(x==null)return null;fb.setFloat32(0,x,true);return fb.getUint32(0,true)};
+  const def=(l,g,f,dev)=>{defs[l]=f.concat((dev||[]).map(x=>[x[0],x[1]]));B.push(0x40|(dev?0x20:0)|l,0,0,g&255,g>>8,f.length);f.forEach(x=>B.push(x[0],x[1][0],x[1][1]));if(dev){B.push(dev.length);dev.forEach(x=>B.push(x[0],x[1][0],0))}};
+  /* null = "no value", which FIT writes as all bits set */
+  const dat=(l,v)=>{B.push(l);defs[l].forEach((f,i)=>{const n=f[1][0],x=v[i];
+    if(typeof x==='string')for(let k=0;k<n;k++)B.push(k<n-1&&k<x.length?x.charCodeAt(k):0);else if(Array.isArray(x))B.push(...x);
+    else w(x==null?(f[1]===S8?0x7F:0xFFFFFFFF):x,n)})};
+  const ts=ms=>Math.floor(ms/1000)-EPOCH,c16=v=>v==null?null:Math.max(0,Math.min(65534,v)),c8=v=>v?Math.min(254,v):null;
+  let last=-1;
+  const S=lapSegs(pts,laps).map(L=>({p:L.pts.map(x=>({...x,s:ts(x.at)})).filter(x=>x.s>last&&(last=x.s,true))})).filter(L=>L.p.length),   // one record per second
+    all=S.flatMap(L=>L.p),a=all[0],z=all[all.length-1],d0=a.dist||0;
+  const form=p=>{const m=k=>{const q=p.map(x=>x[k]).filter(x=>x>0);return q.length?q.reduce((a,x)=>a+x,0)/q.length:null},c=m('cad'),g=m('gct'),o=m('vo');
+    return{ac:c?c8(c/2):null,ag:nz(g,10),ao:nz(o,100)}};
+  const sum=(p,from)=>{const avg=q=>q.length?q.reduce((m,x)=>m+x,0)/q.length:null,max=q=>q.length?q.reduce((m,x)=>Math.max(m,x)):null;
+    const mv=p.filter(x=>x.spd>0),pw=mv.map(x=>x.pw).filter(x=>x!=null),h=p.map(x=>x.hr).filter(x=>x>0),sp=mv.map(x=>x.spd/3.6),e=p[p.length-1];
+    return{s:p[0].s,e:e.s,el:(e.s-p[0].s+1)*1000,tm:p.length*1000,d:Math.max(0,(e.dist||0)-from)*100,ap:c16(avg(pw)),mp:c16(max(pw)),ah:c8(avg(h)),mh:c8(max(h)),as:sp.length?c16(avg(sp)*1000):null,ms:sp.length?c16(max(sp)*1000):null,...form(p)}};
+  def(0,0,[[0,E],[1,U16],[2,U16],[3,U32Z],[4,U32]]);dat(0,[4,255,2,20261228,a.s]);
+  def(1,21,[[253,U32],[0,E],[1,E]]);dat(1,[a.s,0,0]);
+  /* form metrics: standard fields where FIT has them, the rest as developer fields named and numbered like Stryd's own Garmin field, so readers that know Stryd files find them */
+  const DV=[['fp',8,U16,'Form Power','Watts'],['lss',9,F32,'Leg Spring Stiffness','kN/m'],['air',11,U8,'Air Power','Watts'],['hum',15,U8,'Stryd Humidity','%'],['tmp',16,S8,'Stryd Temperature','c'],['ilr',24,U8,'Impact Loading Rate','bw/sec']].filter(x=>all.some(p=>p[x[0]]!=null));
+  if(DV.length){
+    def(6,207,[[1,BY],[4,U32],[3,U8]]);dat(6,[[0x18,0xfb,0x2c,0xf0,0x1a,0x4b,0x43,0x0d,0xad,0x66,0x98,0x8c,0x84,0x74,0x21,0xf4],165,0]);
+    def(7,206,[[0,U8],[1,U8],[2,U8],[3,STR(24)],[8,STR(8)],[14,U16]]);DV.forEach(x=>dat(7,[0,x[1],x[2][1],x[3],x[4],20]));
+  }
+  def(2,20,[[253,U32],[5,U32],[6,U16],[7,U16],[3,U8],[4,U8],[41,U16],[39,U16],[83,U16],[85,U16]],DV.length?DV.map(x=>[x[1],x[2]]):null);
+  const nz=(x,k)=>x?c16(x*k):null,dv=x=>DV.map(([k,,t])=>x[k]==null?null:t===F32?f32(x[k]):t===S8?Math.round(x[k])&255:Math.min(t===U8?254:65534,Math.round(x[k])));
+  all.forEach((x,i)=>{const q=all[i-1];if(q&&x.s-q.s>3){dat(1,[q.s,0,4]);dat(1,[x.s,0,0])}
+    dat(2,[x.s,((x.dist||0)-d0)*100,c16((x.spd||0)/3.6*1000),c16(x.pw),c8(x.hr),x.cad?c8(x.cad/2):null,nz(x.gct,10),nz(x.vo,100),nz(x.vr,100),nz(x.sl,10000),...dv(x)])});
+  dat(1,[z.s,0,4]);
+  const F=[[253,U32],[2,U32],[7,U32],[8,U32],[9,U32],[0,E],[1,E]];
+  def(3,19,[[254,U16],...F,[24,E],[25,E],[39,E],[13,U16],[14,U16],[15,U8],[16,U8],[19,U16],[20,U16],[17,U8],[79,U16],[77,U16]]);
+  let from=d0;S.forEach((L,k)=>{const m=sum(L.p,from);from=L.p[L.p.length-1].dist||0;dat(3,[k,m.e,m.s,m.el,m.tm,m.d,9,1,k===S.length-1?7:0,1,1,m.as,m.ms,m.ah,m.mh,m.ap,m.mp,m.ac,m.ag,m.ao])});
+  const m=sum(all,d0);
+  def(4,18,[[254,U16],...F,[5,E],[6,E],[25,U16],[26,U16],[14,U16],[15,U16],[16,U8],[17,U8],[20,U16],[21,U16],[18,U8],[91,U16],[89,U16]]);
+  dat(4,[0,m.e,m.s,m.el,m.tm,m.d,8,1,1,1,0,S.length,m.as,m.ms,m.ah,m.mh,m.ap,m.mp,m.ac,m.ag,m.ao]);
+  def(5,34,[[253,U32],[0,U32],[1,U16],[2,E],[3,E],[4,E],[5,U32]]);dat(5,[z.s,m.tm,1,0,26,1,z.s-new Date(z.at).getTimezoneOffset()*60]);
+  const crc=(b,n)=>{let c=0;for(let i=0;i<n;i++){c^=b[i];for(let k=0;k<8;k++)c=c&1?c>>1^0xA001:c>>1}return c};
+  const out=new Uint8Array(16+B.length),v=new DataView(out.buffer);
+  out.set([14,0x10]);v.setUint16(2,2132,true);v.setUint32(4,B.length,true);out.set([46,70,73,84],8);v.setUint16(12,crc(out,12),true);
+  out.set(B,14);v.setUint16(14+B.length,crc(out,14+B.length),true);return out;
+}
+async function sendStryd(rec,box){
+  const pts=rec.pts.filter(p=>p.at);
+  if(!pts.some(p=>p.pw!=null)){toast('เซสชันนี้ไม่มี power จาก Stryd');return}
+  const d=new Date(pts[0].at),z=n=>String(n).padStart(2,'0');
+  const name=`Treadmill_${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.fit`;
+  if(!await shareFile(new File([buildFit(pts,rec.laps)],name,{type:'application/octet-stream'}),rec.name))return;
+  document.querySelectorAll('.stn').forEach(x=>x.remove());
+  const n=document.createElement('div');n.className='stn';
+  n.innerHTML=`<b>ต่อใน Stryd PowerCenter</b><ol><li>บันทึก ${esc(name)} ลง “ไฟล์” (Files)</li><li>เปิด PowerCenter หน้าปฏิทิน แตะลูกศรอัปโหลดมุมขวาบน</li><li>เลือก Upload Run แล้วเลือกไฟล์นี้</li></ol><a href="https://www.stryd.com/powercenter" target="_blank" rel="noopener">เปิด PowerCenter</a><small>ถ้านาฬิกาหรือแอป Stryd ส่งรอบนี้ไปแล้ว จะได้ activity ซ้ำ</small>`;
+  box.appendChild(n);n.scrollIntoView({block:'nearest'});
 }
 async function renderHist(){
   let all=[];try{all=(await dbAll())||[]}catch(e){$('histList').innerHTML='<p>เครื่องนี้เก็บประวัติไม่ได้</p>';return}
@@ -1247,12 +1464,13 @@ async function renderHist(){
   $('histList').innerHTML=all.map(r=>{const d=new Date(r.start);return`<div class="hrow" data-id="${r.id}">
     <div><b>${esc(r.name)}</b><small>${d.toLocaleDateString('th-TH',{day:'numeric',month:'short'})} ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})} · ${fmtA(r.dur)} · ${(r.dist/1000).toFixed(2)} km${r.avgW!=null?' · '+r.avgW+' W':''}${r.avgHr!=null?' · HR '+r.avgHr:''}</small>
     <small class="${r.up?'okc':'warnc'}">${r.up?'✓ อัปโหลดแล้ว':'ยังไม่อัปโหลด'}</small></div>
-    <div class="hb"><button data-a="sum">สรุป</button><button data-a="up">อัปโหลด</button><button data-a="sh">ไฟล์</button><button data-a="del" data-hold>ลบ</button></div></div>`}).join('');
+    <div class="hb"><button data-a="sum">สรุป</button><button data-a="up">อัปโหลด</button><button data-a="st">Stryd</button><button data-a="sh">ไฟล์</button><button data-a="del" data-hold>ลบ</button></div></div>`}).join('');
 }
 async function histAction(e){
   const b=e.target.closest('button[data-a]');if(!b)return;
   const id=+b.closest('.hrow').dataset.id,rec=await dbGet(id);if(!rec)return;
   if(b.dataset.a==='sh')return shareTcx(rec);
+  if(b.dataset.a==='st')return sendStryd(rec,b.closest('.hrow'));
   if(b.dataset.a==='sum'){renderSummary(rec);window.scrollTo({top:0,behavior:'smooth'});return}
   if(b.dataset.a==='del'){await dbDel(id);VO2.remove('tm'+id);renderVo2();toast('ลบแล้ว');if($('sumCard').dataset.id==String(id))$('sumCard').hidden=true;renderHist();return}
   if(b.dataset.a==='up'){
@@ -1314,6 +1532,7 @@ $('bSave').onclick=()=>saveSession(true);
 $('bEnd').onclick=async()=>{const p=sess.pts.filter(x=>x.at);if(p.length<30){toast('ยังไม่มีข้อมูลให้บันทึก');return}const id=p[0].at;if(await saveSession(false)){const rec=await dbGet(id);newSess();if(wk.on){wk.on=false;renderWk()}$('cdn').hidden=true;view('hist');if(rec)renderSummary(rec);toast('✓ บันทึกแล้ว — สรุปอยู่ด้านบน');$('upMsg').textContent='เซสชันก่อนหน้าอยู่ในประวัติ — อัปโหลดจากตรงนั้นได้'}};
 $('histList').onclick=histAction;renderHist();
 $('bUp').onclick=upload;
+$('bSumSt').onclick=async()=>{const rec=await dbGet(+$('sumCard').dataset.id);if(rec)sendStryd(rec,$('sumCard'))};
 $('upName').value='Treadmill run';
 new ResizeObserver(()=>drawCharts()).observe($('chHr'));
 $('sTmHr').checked=S.tmhr;$('sTmHr').onchange=e=>{S.tmhr=e.target.checked;save();render()};
@@ -1325,7 +1544,7 @@ function view(v){
   curView=v;document.body.classList.remove('v-run','v-setup','v-hist');document.body.classList.add('v-'+v);
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.view===v));tabThumb();
   try{localStorage.setItem('tm-view',v)}catch(e){}
-  if(v==='run')requestAnimationFrame(()=>{drawPlan();drawCharts();placeBar()});
+  if(v==='run')requestAnimationFrame(()=>{drawPlan();drawCharts();placeBar();renderTiles()});
   if(v==='hist'){renderHist();renderVo2()}
   if(v==='setup')renderCheck();
   window.scrollTo(0,0);
@@ -1333,8 +1552,9 @@ function view(v){
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>view(b.dataset.view));
 /* in landscape the Start / Pause / STOP bar sits under the left column */
 const LAND=matchMedia('(min-width:900px) and (orientation:landscape)');
-function placeBar(){const g=document.querySelector('.go');if(curView==='run'&&LAND.matches){const r=document.querySelector('.colL').getBoundingClientRect();g.style.left=r.left+'px';g.style.width=r.width+'px'}else{g.style.left='';g.style.width=''}}
-addEventListener('resize',()=>{tabThumb();placeBar()});
+function placeBar(){const g=document.querySelector('.ctl .go');if(curView==='run'&&LAND.matches){const r=document.querySelector('.colL').getBoundingClientRect();g.style.left=r.left+'px';g.style.width=r.width+'px'}else{g.style.left='';g.style.width=''}
+  if(curView==='run'&&S.tileView&&LAND.matches)$('tileBox').style.setProperty('--th',Math.max(320,innerHeight-$('tileBox').getBoundingClientRect().top-scrollY-12)+'px')}
+addEventListener('resize',()=>{tabThumb();placeBar()});LAND.addEventListener?.('change',()=>buildTiles());
 
 /* ---------- screen lock: only STOP and the lock button stay live ---------- */
 let locked=false;
@@ -1405,7 +1625,7 @@ function renderCheck(){
   const row=(id,cls,txt,btn)=>{const li=$(id);li.className=cls;li.querySelector('small').textContent=txt;if(btn)li.querySelector('button').textContent=btn};
   const on=k=>!!(devs[k]&&devs[k].gatt&&devs[k].gatt.connected),nm=k=>devs[k]&&devs[k].name||'ต่อแล้ว';
   row('kTm',on('cTm')?(tm.ctl?'ok':'warn'):'',on('cTm')?`${nm('cTm')} · ${tm.ctl?'ควบคุมความเร็วได้':'ยังไม่ได้สิทธิ์ควบคุม'}`:rc.cTm.busy?'หลุด — กำลังต่อใหม่':'ยังไม่ได้ต่อ',on('cTm')?'ตัด':'ต่อ');
-  row('kSt',on('cSt')?'ok':'',on('cSt')?`${nm('cSt')} · ${st.t.cSt&&Date.now()-st.t.cSt<5000?'กำลังส่งข้อมูล':'รอข้อมูล — เดินหรือวิ่งเพื่อปลุก pod'}`:rc.cSt.busy?'หลุด — กำลังต่อใหม่':'ยังไม่ได้ต่อ · ใช้วัตต์คุมความหนัก',on('cSt')?'ตัด':'ต่อ');
+  row('kSt',on('cSt')?'ok':'',on('cSt')?`${nm('cSt')} · ${st.t.cSt&&Date.now()-st.t.cSt<5000?'กำลังส่งข้อมูล':'รอข้อมูล — เดินหรือวิ่งเพื่อปลุก pod'}${st.sx==='ok'?' · ครบทุกค่า':st.sx==='no'?' · ไม่ได้ค่าฟอร์มวิ่ง: กด ตัด แล้ว ต่อ ใหม่':''}${st.bat!=null?` · แบต ${st.bat}%`:''}`:rc.cSt.busy?'หลุด — กำลังต่อใหม่':'ยังไม่ได้ต่อ · ใช้วัตต์คุมความหนัก',on('cSt')?'ตัด':'ต่อ');
   row('kHr',on('cHr')?(rr.any?'ok':'warn'):'',on('cHr')?(rr.any?`${nm('cHr')} · ส่ง RR — ดู α1 ได้`:`${nm('cHr')} · ยังไม่เห็น RR — จะไม่มี α1`):'ไม่บังคับ · ใช้ Polar H10 เพื่อดู DFA α1',on('cHr')?'ตัด':'ต่อ');
   row('kKey',KEY?'ok':'warn',KEY?'ใส่ API key แล้ว':'ยังไม่ได้ใส่ API key — ดึงแผนและอัปโหลดไม่ได้');
   row('kPlan',wk.steps.length?'ok':'warn',wk.steps.length?`${wk.name||'Workout'} · ${wk.steps.length} ช่วง · ${fmtA(wk.steps.reduce((a,s)=>a+stepSec(s),0))}`:$('wkMsg').textContent);
@@ -1736,6 +1956,12 @@ function renderSummary(rec){
   if(A.dec!=null)h+=`<p class="dim" style="font-size:13px">Decoupling ${A.dec<5?'ต่ำกว่า 5% — ความทนแอโรบิกดี':A.dec<10?'5–10% — HR เริ่มลอยเมื่อเทียบกับวัตต์':'เกิน 10% — HR ลอยมาก (ความร้อน ความล้า หรือหนักเกิน)'} · มีความหมายเมื่อวิ่งความหนักคงที่</p>`;
   {const x=vo2Rec(rec),l=x.e?VO2.line(x.e):{v:'–',t:x.why};
     h+=`<div class="sec">VO₂max</div><div class="vt"><b>${l.v}</b> <span class="dim">ml/kg/min</span><p class="dim" style="font-size:13px">${esc(l.t)}${VO2.ready('run')?'':' · ตั้งได้ในการ์ด VO₂max ด้านล่าง'}</p></div>`}
+  {const mv=rec.pts.filter(p=>p.sp==null||p.sp>0.5),L=lapSegs(rec.pts,rec.laps).filter(l=>l.pts.length>=10&&l.i>=0),av=(p,k)=>{const q=p.map(x=>x[k]).filter(x=>x!=null);return q.length?q.reduce((a,x)=>a+x,0)/q.length:null};
+    const ks=Object.keys(FORM).filter(k=>av(mv,k)!=null),f=(v,k)=>v==null?'–':v.toFixed(FORM[k][2]);
+    if(ks.length){const half=mv.length>=1200?Math.floor(mv.length/2):0;
+      h+=`<div class="sec">ฟอร์มวิ่งจาก Stryd</div><div class="tw"><table class="stbl"><thead><tr><th>ค่า</th><th>เฉลี่ย</th>${half?'<th>ครึ่งแรก</th><th>ครึ่งหลัง</th>':''}</tr></thead><tbody>${ks.map(k=>`<tr><td>${FORM[k][0]} <span class="dim">${FORM[k][1]}</span></td><td>${f(av(mv,k),k)}</td>${half?`<td>${f(av(mv.slice(0,half),k),k)}</td><td>${f(av(mv.slice(half),k),k)}</td>`:''}</tr>`).join('')}</tbody></table></div>`;
+      const lk=['cad','sl','gct','vo','lss','fp'].filter(k=>ks.includes(k));
+      if(L.length>1&&lk.length)h+=`<div class="tw"><table class="stbl"><thead><tr><th>ช่วง</th>${lk.map(k=>`<th>${FORM[k][0]}</th>`).join('')}</tr></thead><tbody>${L.map(l=>`<tr><td>${esc(l.text)}</td>${lk.map(k=>`<td>${f(av(l.pts,k),k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}}
   const rows=A.laps.filter(l=>l.dur>=10);
   if(rows.length>1||rows[0]&&rows[0].lo!=null){
     h+=`<div class="sec">แต่ละช่วง</div><div class="tw"><table class="stbl"><thead><tr><th>ช่วง</th><th>เวลา</th><th>W เฉลี่ย</th><th>เป้า</th><th>ในเป้า</th><th>HR</th><th>HR สูงสุด</th></tr></thead><tbody>`+
@@ -1780,6 +2006,7 @@ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceW
 }catch(e){}})();
 
 $('sVoice').checked=S.voice;$('sVoice').onchange=e=>{S.voice=e.target.checked;save();if(S.voice)say('เปิดเสียงพูดแล้ว')};
+tileView(!!S.tileView);
 $('bVoiceTest').onclick=()=>{const v=S.voice;S.voice=true;say('ช่วงที่ 2, threshold, 10 นาที, เป้า 237 ถึง 250 วัตต์',true);S.voice=v};
 $('bStart').addEventListener('click',()=>{if(curView!=='run')view('run')});
 view(sess.pts.length&&(()=>{try{return localStorage.getItem('tm-view')==='run'}catch(e){return false}})()?'run':'setup');
